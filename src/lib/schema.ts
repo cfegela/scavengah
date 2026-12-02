@@ -15,7 +15,8 @@ export const CreateHuntInput = z.object({
 export type CreateHuntInput = z.infer<typeof CreateHuntInput>;
 
 const Task = z.object({
-  type: z.enum(["photo", "text", "action"]),
+  // "action" challenges (honor-system "we did it") were retired: any the model still emits become photo challenges.
+  type: z.enum(["photo", "text", "action"]).transform((t) => (t === "action" ? "photo" : t)),
   prompt: z.string().min(3).max(300),
   points: z.number().int().min(0).max(500),
 });

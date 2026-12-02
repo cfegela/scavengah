@@ -21,7 +21,7 @@ async function generateOnce(
 Start point: "${input.anchor.label}" (${input.anchor.lat}, ${input.anchor.lng}).
 Travel mode: ${input.mode}. Time budget: ${input.duration_minutes} minutes. Vibe: ${VIBES[input.vibe]}.
 Choose ${n} stops that form a sensible loop starting and ending near the start point. Every stop MUST be within ${radius.toFixed(2)} miles of the start point, and consecutive stops should be close together.
-Each stop gets one main challenge (type photo|text|action, 50-100 points) and an optional bonus (15-40 points). Challenges must be safe, legal, doable from public space and not require entering a business or buying anything. Be witty, not cruel.
+Each stop gets one main challenge (type photo|text, 50-100 points) and an optional bonus (15-40 points). Never use any other type. If a challenge is about doing something (a pose, a reenactment, a stunt), make it a photo challenge that asks for a photo of the team doing it, so there is proof. Challenges must be safe, legal, doable from public space and not require entering a business or buying anything. Be witty, not cruel.
 Every stop MUST be a specific place that exists in Google Maps (no generic areas like "Downtown" or "viewpoint"). Use the exact name Maps shows.
 
 Respond with ONLY a JSON object, no prose, no code fences, in this shape:
