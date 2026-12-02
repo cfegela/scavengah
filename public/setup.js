@@ -131,18 +131,34 @@ window.addEventListener("pageshow", (e) => {
   $("go").disabled = false;
 });
 
-// Plain fixed overlay (appended to <body>, inline styles) rather than <dialog>: it centers reliably on mobile.
+/**
+ * Error overlay pinned to the *visual* viewport. On phones the keyboard (still up from typing the
+ * name) or a zoom makes the visual viewport smaller than / offset from the layout viewport, and a
+ * plain position:fixed overlay (or <dialog>) then lands lower-right, half off screen.
+ */
 function showError(text) {
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // drop the keyboard
   const wrap = document.createElement("div");
   wrap.setAttribute("role", "alertdialog");
   wrap.setAttribute("aria-modal", "true");
-  wrap.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(11,18,48,.55)";
+  wrap.style.cssText = "position:absolute;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(11,18,48,.55)";
+  const vv = window.visualViewport;
+  const place = () => {
+    const x = vv ? vv.pageLeft : scrollX, y = vv ? vv.pageTop : scrollY;
+    const w = vv ? vv.width : innerWidth, ht = vv ? vv.height : innerHeight;
+    Object.assign(wrap.style, { left: x + "px", top: y + "px", width: w + "px", height: ht + "px" });
+  };
+  place();
+  if (vv) { vv.addEventListener("resize", place); vv.addEventListener("scroll", place); }
   const box = document.createElement("div");
   box.style.cssText = "background:#fff;color:#0b1230;border-radius:14px;padding:22px;width:100%;max-width:380px;box-shadow:0 12px 40px rgba(11,18,48,.35)";
   const h = document.createElement("h2"); h.textContent = "Hunt not created"; h.style.cssText = "margin:0 0 8px;font-size:1.2rem";
   const p = document.createElement("p"); p.textContent = text; p.style.cssText = "margin:0 0 16px;color:#5b6485";
   const ok = document.createElement("button"); ok.className = "btn big"; ok.type = "button"; ok.textContent = "OK";
-  ok.onclick = () => wrap.remove();
+  ok.onclick = () => {
+    wrap.remove();
+    if (vv) { vv.removeEventListener("resize", place); vv.removeEventListener("scroll", place); }
+  };
   box.append(h, p, ok); wrap.append(box); document.body.append(wrap);
-  ok.focus();
+  ok.focus({ preventScroll: true });
 }
