@@ -92,7 +92,8 @@ $("setup").onsubmit = async (e) => {
     location.href = "/h/" + data.code;
   } catch (err) {
     progress.cancel();
-    $("msg").textContent = err.message;
+    $("errText").textContent = err.message;
+    $("errDlg").showModal();
     $("go").disabled = false;
   }
 };
@@ -130,3 +131,5 @@ window.addEventListener("pageshow", (e) => {
   document.documentElement.classList.remove("is-generating");
   $("go").disabled = false;
 });
+
+$("errOk").onclick = () => $("errDlg").close();

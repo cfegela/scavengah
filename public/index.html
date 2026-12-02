@@ -90,6 +90,11 @@
 
     <button class="btn big" id="go" type="submit">Generate Hunt</button>
     <p id="msg" class="hint" role="status"></p>
+    <dialog id="errDlg" class="modal" role="alertdialog" aria-labelledby="errTitle" aria-describedby="errText">
+      <h2 id="errTitle">Hunt not created</h2>
+      <p id="errText"></p>
+      <button class="btn big" id="errOk" type="button">OK</button>
+    </dialog>
   </form>
 </main>
 <script src="/vendor/qrcode.js"></script>
