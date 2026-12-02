@@ -9,6 +9,7 @@ export type Env = {
   GEMINI_API_KEY: string;
   GEMINI_MODEL?: string;
   GEMINI_BASE_URL?: string; // test override
+  PHOTO_JUDGE?: string;     // set to "off" to disable the AI photo judge
 };
 
 const app = new Hono<{ Bindings: Env }>();

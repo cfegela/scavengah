@@ -18,4 +18,8 @@ database_id = "4a58dc11-6290-41b5-b6dd-3e046f8d3bbe"
 binding = "PHOTOS"
 bucket_name = "scavengah-photos"
 
+# AI photo judge: set to "off" and redeploy to disable it (saves one Gemini call per photo).
+[vars]
+PHOTO_JUDGE = "on"
+
 # Secret: npx wrangler secret put GEMINI_API_KEY   (local: .dev.vars)

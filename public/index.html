@@ -25,10 +25,16 @@
     <a class="btn big" href="/new">Start a Hunt</a>
   </section>
 
+  <section id="generating" class="landing generating" aria-live="polite">
+    <img class="hero-logo" src="/logo-1024.png" srcset="/logo-1024.png 1024w, /logo.png 2048w" sizes="min(92vw, 560px)"
+         width="1024" height="1024" alt="Scavengah — an opossum in a flat cap holding a camera. Play dead later.">
+    <p class="gen-text">Generating hunt...</p>
+    <div class="gen-bar" role="progressbar" aria-label="Generating hunt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="genFill"></i></div>
+  </section>
+
   <form id="setup" autocomplete="off">
     <header class="brand">
       <a href="/" aria-label="Scavengah home"><img src="/logo-512.png" alt="Scavengah" width="208" height="208"></a>
-      <p class="tag">Real places. Real challenges. Play dead later.</p>
     </header>
 
     <section class="card">

@@ -3,6 +3,7 @@ import type { Env } from "../index";
 import { CompleteInput, CreateHuntInput, JoinInput, UUID_RE } from "../lib/schema";
 import { filterByRadius, radiusMiles } from "../lib/geo";
 import { generateHunt } from "../lib/gemini";
+import { judgeEnabled, judgePhoto } from "../lib/judge";
 import { groundStop } from "../lib/grounding";
 import { hashToken, newToken, roomCode } from "../lib/ids";
 
@@ -175,7 +176,7 @@ hunts.get("/:code", async (c) => {
   const [players, stopRows, photoRows] = await c.env.DB.batch([
     c.env.DB.prepare("SELECT id, display_name, is_host FROM players WHERE hunt_id = ? ORDER BY joined_at").bind(hunt.id),
     c.env.DB.prepare("SELECT * FROM stops WHERE hunt_id = ? ORDER BY stop_order").bind(hunt.id),
-    c.env.DB.prepare("SELECT id, stop_id, uploaded_by, ai_verified, ai_comment, created_at FROM stop_photos WHERE hunt_id = ? ORDER BY created_at").bind(hunt.id),
+    c.env.DB.prepare("SELECT id, stop_id, uploaded_by, ai_verified, ai_comment, ai_overruled_by, created_at FROM stop_photos WHERE hunt_id = ? ORDER BY created_at").bind(hunt.id),
   ]);
 
   const stops = (stopRows.results as any[]).map((s) => ({
@@ -298,12 +299,42 @@ hunts.put("/:code/stops/:stopId/photo", async (c) => {
   const key = `hunts/${hunt.id}/${stop.id}/${photoId}.jpg`;
   await c.env.PHOTOS.put(key, buf, { httpMetadata: { contentType: "image/jpeg" } });
   // INSERT OR IGNORE makes the offline-queue retry of an already-stored photo idempotent.
-  await c.env.DB.prepare("INSERT OR IGNORE INTO stop_photos (id, hunt_id, stop_id, uploaded_by, r2_key, created_at) VALUES (?,?,?,?,?,?)")
+  const ins = await c.env.DB.prepare("INSERT OR IGNORE INTO stop_photos (id, hunt_id, stop_id, uploaded_by, r2_key, created_at) VALUES (?,?,?,?,?,?)")
     .bind(photoId, hunt.id, stop.id, player.display_name, key, new Date().toISOString()).run();
+  // Playful AI commentary, run after the response so uploads stay fast. Never affects points.
+  if (ins.meta.changes && type === "photo" && c.env.GEMINI_API_KEY && judgeEnabled(c.env.PHOTO_JUDGE)) {
+    c.executionCtx.waitUntil(runJudge(c.env, photoId, stop.name as string, stop[`${col(task)}_prompt`] as string, buf));
+  }
   if (type === "photo" && hunt.status === "active") { // late uploads add to the gallery but never change the final score
     const p = col(task);
     await c.env.DB.prepare(`UPDATE stops SET ${p}_done_by = ?, ${p}_done_at = ? WHERE id = ? AND ${p}_done_by IS NULL`)
       .bind(player.display_name, new Date().toISOString(), stop.id).run();
   }
   return c.json({ ok: true, id: photoId, url: `/api/photos/${hunt.id}/${stop.id}/${photoId}.jpg` }, 201);
+});
+
+async function runJudge(env: Env, photoId: string, stopName: string, prompt: string, jpeg: ArrayBuffer) {
+  try {
+    const { result, usage } = await judgePhoto(env.GEMINI_API_KEY, env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+      env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com", { stopName, prompt }, jpeg);
+    await env.DB.prepare("UPDATE stop_photos SET ai_verified = ?, ai_comment = ? WHERE id = ?")
+      .bind(result.verified ? 1 : 0, result.comment, photoId).run();
+    // Token counts make the judge's real cost visible in `wrangler tail`.
+    console.log(`photo-judge verified=${result.verified} tokens in=${usage.promptTokens} out=${usage.outputTokens} total=${usage.totalTokens}`);
+  } catch (e) {
+    console.error("photo judge failed (ignored):", String(e).slice(0, 300));
+  }
+}
+
+// "Count it anyway": the team can overrule a skeptical judge. Points are never affected either way.
+hunts.post("/:code/photos/:photoId/overrule", async (c) => {
+  const photoId = c.req.param("photoId");
+  if (!UUID_RE.test(photoId)) return c.json({ error: "Bad photo id" }, 400);
+  const hunt = await getHunt(c.env.DB, c.req.param("code"));
+  if (!hunt) return c.json({ error: "Hunt not found" }, 404);
+  const player = await authPlayer(c, hunt.id);
+  if (!player) return c.json({ error: "Not a member of this hunt" }, 401);
+  const res = await c.env.DB.prepare("UPDATE stop_photos SET ai_verified = 1, ai_overruled_by = ? WHERE id = ? AND hunt_id = ? AND ai_verified = 0")
+    .bind(player.display_name, photoId, hunt.id).run();
+  return c.json({ ok: true, changed: !!res.meta.changes });
 });

@@ -10,7 +10,7 @@ The full design lives in [`Scavengah — Architecture & Build Plan.txt`](./Scave
 
 ## Status
 
-v1 (co-op edition) is feature-complete except the optional stretch goal.
+v1 (co-op edition) is feature-complete, including the optional AI photo judge.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -19,7 +19,7 @@ v1 (co-op edition) is feature-complete except the optional stretch goal.
 | 3 | Join / start / state API, lobby (code, invite link, QR, roster), 5s polling, session restore | done |
 | 4 | Stop cards, task completion, Leaflet map + own GPS dot, photo pipeline to R2, offline queue | done |
 | 5 | Host finish, finish screen (score, per-player stats, gallery), shareable recap collage | done |
-| - | AI photo judge (stretch goal) | not built |
+| - | AI photo judge: playful Gemini vision commentary on photo challenges (optional, can be switched off) | done |
 
 Deferred by design (see the plan, section 8): competing teams, Durable Object websockets, accounts, live teammate GPS sharing.
 
@@ -41,6 +41,8 @@ Deferred by design (see the plan, section 8): competing teams, Durable Object we
 - **Photos:** camera capture, resize to 1024px, JPEG 0.75, saved to IndexedDB, uploaded with retry. Client-generated ids make retries idempotent. Photo URLs are unguessable UUID capability links (cacheable, expire in 7 days).
 - **Finishing:** the host ends the hunt; otherwise it auto-finishes 15 minutes after the time budget. Queued photos are still accepted for 30 minutes afterward (gallery only, score is locked).
 - **Privacy:** each phone shows only its own GPS dot. No coordinates are sent to the server.
+- **AI photo judge:** after a photo uploads (the response returns first), Gemini vision compares it to the challenge and writes a one-line quip plus a verdict. It is commentary only: points are awarded on upload and are never withheld or removed because of the verdict. A skeptical verdict shows an "Overrule the judge" button. Failures are swallowed (no comment is fine). Each call logs its token counts (`photo-judge verified=… tokens in=… out=…`, visible in `wrangler tail`) so the real cost can be measured. About 1.2k tokens in and 30 out per photo in testing. Disable it with `PHOTO_JUDGE=off` (`.dev.vars` locally, a Worker variable in production).
+- **Generating screen:** hunt generation is one opaque model call (about 4-7s in testing), so the progress bar is time-based: it eases toward ~92% and never reaches 100% on its own, then sprints to the end when the hunt arrives. An error returns to the form with the message.
 - **Cost guard:** hunt generation is rate limited per IP (3/minute, 20/hour) in D1, because each hunt costs a Gemini call.
 
 ## API
@@ -56,6 +58,7 @@ Deferred by design (see the plan, section 8): competing teams, Durable Object we
 | `POST /api/hunts/:code/stops/:id/complete` | player | Complete or undo a challenge or bonus |
 | `PUT /api/hunts/:code/stops/:id/photo?task=` | player | Upload a JPEG (500 KB max) |
 | `POST /api/hunts/:code/finish` | host | End the hunt |
+| `POST /api/hunts/:code/photos/:photoId/overrule` | player | Overrule the AI judge's "not convinced" verdict |
 | `GET /api/photos/:huntId/:stopId/:file` | capability URL | Stream a photo from R2 |
 
 Authenticated routes take `Authorization: Bearer <player_token>`.
@@ -98,8 +101,8 @@ Then `npm run deploy`. R2 must be enabled in the Cloudflare dashboard first. Aft
 src/
   index.ts            Worker entry: geo-hint, geocode, photo streaming, static fallback
   routes/hunts.ts     create / join / start / state / complete / photo / finish
-  lib/                geo math, Gemini client, grounding, JSON repair, ids, Zod schemas
-migrations/           D1 schema (0001 init, 0002 rate limits)
+  lib/                geo math, Gemini client, grounding, photo judge, JSON repair, ids, Zod schemas
+migrations/           D1 schema (0001 init, 0002 rate limits, 0003 photo judge overrule)
 public/               PWA: landing, setup, lobby, active hunt, finish/recap
   hunt.js             /h/CODE router, polling, lobby, join
   active.js           stop cards, map, completion

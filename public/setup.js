@@ -80,17 +80,53 @@ $("setup").onsubmit = async (e) => {
     vibe: document.querySelector("input[name=vibe]:checked").value,
   };
   $("go").disabled = true;
-  $("msg").textContent = "Scouting real places… this takes 10–30 seconds.";
+  $("msg").textContent = "";
+  const progress = startProgress();
   try {
     const res = await fetch("/api/hunts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Something went wrong");
     // Per-hunt session so refreshes (and several hunts) keep the player signed in.
     localStorage.setItem("scavengah:session:" + data.code, JSON.stringify({ token: data.player_token, name: body.name }));
+    await progress.complete(); // accelerate to 100% before moving on
     location.href = "/h/" + data.code;
   } catch (err) {
+    progress.cancel();
     $("msg").textContent = err.message;
-  } finally {
     $("go").disabled = false;
   }
 };
+
+/**
+ * Hunt generation is one opaque model call (typically 4-7s), so there is no real progress to report.
+ * The bar eases toward ~92% on a time curve (never reaching 100 by itself), then accelerates to the
+ * end once the hunt arrives.
+ */
+function startProgress() {
+  const fill = $("genFill"), bar = fill.parentElement;
+  const t0 = performance.now();
+  let pct = 0, finishing = false, raf = 0, resolveDone = null;
+  document.documentElement.classList.add("is-generating");
+  window.scrollTo(0, 0);
+  const paint = () => { fill.style.width = pct.toFixed(1) + "%"; bar.setAttribute("aria-valuenow", String(Math.round(pct))); };
+  paint();
+  const tick = (now) => {
+    if (finishing) pct = Math.min(100, pct + Math.max(1.5, (100 - pct) * 0.2)); // sprint to the end
+    else pct = Math.max(pct, 92 * (1 - Math.exp(-(now - t0) / 3500)));          // ease toward ~92%
+    paint();
+    if (finishing && pct >= 100) { setTimeout(resolveDone, 250); return; }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return {
+    complete: () => new Promise((res) => { resolveDone = res; finishing = true; }),
+    cancel: () => { cancelAnimationFrame(raf); document.documentElement.classList.remove("is-generating"); },
+  };
+}
+
+// Back button can restore this page from the bfcache mid-"generating": reset it.
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  document.documentElement.classList.remove("is-generating");
+  $("go").disabled = false;
+});

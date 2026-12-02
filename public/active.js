@@ -181,16 +181,37 @@ export function createActive(ctx) {
     };
   }
 
+  async function overrule(photoId) {
+    try {
+      const res = await ctx.api(`/photos/${photoId}/overrule`, { method: "POST" });
+      if (!res.ok) toast((await res.json().catch(() => ({}))).error || "Couldn't overrule the judge");
+    } catch { toast("You're offline — try again once you have signal."); }
+    ctx.poll();
+  }
+
+  // Commentary only: points are awarded on upload regardless of the verdict.
+  function judgeLine(p) {
+    const doubtful = p.ai_verified === 0;
+    const mark = doubtful ? "🤨" : p.ai_overruled_by ? "👑" : "✅";
+    const line = el("p", { class: "judge-line" + (doubtful ? " doubt" : "") },
+      el("span", { class: "mark", "aria-hidden": "true" }, mark),
+      el("span", {}, `${p.uploaded_by}'s photo: “${p.ai_comment}”`));
+    if (doubtful) line.append(" ", el("button", { class: "btn ghost small", type: "button", onclick: () => overrule(p.id) }, "Overrule the judge"));
+    if (p.ai_overruled_by) line.append(` (overruled by ${p.ai_overruled_by})`);
+    return line;
+  }
+
   function makeCard(stop) {
     const prog = el("span", { class: "prog" });
     const ch = makeTask(stop, "challenge");
     const bo = stop.bonus ? makeTask(stop, "bonus") : null;
     const thumbs = el("div", { class: "thumbs" });
+    const judge = el("div", { class: "judge", hidden: "" });
     const thumbNodes = new Map();
     const root = el("details", { class: "stop", id: "stop-" + stop.id },
       el("summary", {}, el("span", { class: "num" }, String(stop.order)), el("span", { class: "name" }, stop.name), prog),
       el("div", { class: "stop-body" },
-        el("p", { class: "blurb" }, stop.blurb), ch.root, bo?.root, thumbs,
+        el("p", { class: "blurb" }, stop.blurb), ch.root, bo?.root, thumbs, judge,
         el("div", { class: "links" },
           el("a", { href: directionsUrl(stop), target: "_blank", rel: "noopener" }, "Directions ↗"),
           el("a", { href: safeUrl(stop.maps_url), target: "_blank", rel: "noopener" }, "View on ", el("span", { translate: "no" }, "Google Maps") , " ↗"))));
@@ -222,6 +243,9 @@ export function createActive(ctx) {
         });
         for (const k of [...thumbNodes.keys()]) if (!want.some((w) => w.key === k)) thumbNodes.delete(k);
         thumbs.replaceChildren(...next);
+        const notes = photos.filter((p) => p.ai_comment);
+        judge.hidden = notes.length === 0;
+        judge.replaceChildren(...(notes.length ? [el("div", { class: "judge-title" }, "🤖 The judge's notes")] : []), ...notes.map(judgeLine));
       },
     };
   }

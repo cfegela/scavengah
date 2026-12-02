@@ -70,6 +70,9 @@ export function createFinish(ctx) {
           el("figcaption", {}, `${names.get(p.stop_id) ?? ""} · ${p.uploaded_by}`));
         r.nodes.set(p.id, f);
       }
+      const mark = p.ai_verified === 1 ? (p.ai_overruled_by ? "👑 " : "✅ ") : p.ai_verified === 0 ? "🤨 " : "";
+      f.querySelector("figcaption").textContent = `${mark}${names.get(p.stop_id) ?? ""} · ${p.uploaded_by}`;
+      f.title = p.ai_comment ? `🤖 ${p.ai_comment}` : "";
       return f;
     });
     r.gallery.replaceChildren(...next);
