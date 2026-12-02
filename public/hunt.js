@@ -72,7 +72,7 @@ function showLobby() {
   refs.invite = el("input", { readonly: "", value: link, "aria-label": "Invite link" });
   mount(
     refs.banner, logo(), refs.title, refs.meta,
-    el("section", { class: "card" }, el("h2", { class: "center" }, "Hunt code"), el("div", { class: "code" }, code),
+    el("section", { class: "card" }, el("h2", { class: "center" }, "Invite your team"),
       el("div", { class: "invite" }, refs.invite, copy), qrSvg(link)),
     el("section", { class: "card" }, refs.count, refs.roster),
     refs.action,
