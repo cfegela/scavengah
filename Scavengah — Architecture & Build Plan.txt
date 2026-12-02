@@ -1,0 +1,253 @@
+﻿Scavengah — Architecture & Build Plan (v1 Co-Op Edition)
+Concept: A fast, zero-bloat, browser-based scavenger hunt generator. Given a location, time budget, travel mode/distance (primarily on foot), and vibe, Scavengah generates a real-world, geographically clustered loop of checkpoints and challenges.
+
+
+v1 Multiplayer Scope: Single co-op team of 1 to 4 players sharing one live hunt, timer, checklist, score, and photo gallery. No competing teams in v1 (keep architecture clean for multi-team play in Phase 2, but do not build team-vs-team rooms or leaderboards yet).
+
+
+Document Purpose: Dual-purpose working spec—readable for human planning and directly actionable for a CLI AI coding agent.
+1. Architecture & Tech Stack
+Designed to run entirely on a lightweight, low-cost edge stack with minimal moving parts and strong resilience on flaky outdoor mobile networks.
+
+
+Layer
+	Technology
+	Role & Rationale
+	Frontend (Mobile-First PWA)
+	Vanilla HTML/CSS/JS (or lightweight Preact) via Cloudflare Workers Static Assets
+	Fast load on cellular data, native camera capture (capture="environment"), browser GPS, and localStorage/IndexedDB persistence across reloads.
+	Backend API
+	Cloudflare Workers + Hono
+	Single worker serving static assets + /api/* routes. Keeps Gemini/Maps API keys server-side, enforces 4-player cap, and applies rate limits.
+	Database & Team Sync
+	Cloudflare D1 (SQLite) + lightweight HTTP polling
+	Stores hunts, players (max 4), stops, and completions. Clients poll GET /api/hunts/:code every 5 seconds (plus immediate refetch on action and visibilitychange). Far more resilient than WebSockets when walking through dead zones, with negligible D1 read load for 4 players.
+	Photo Storage
+	Cloudflare R2 (with 7-day auto-expiry lifecycle rule)
+	Required for v1 so all 1–4 teammates see each other's captured challenge photos on their own phones and in the shared end-of-hunt recap. Free tier includes 10 GB storage, 1M writes/mo, 10M reads/mo, and $0 egress.
+	Hunt Generation (AI + Real Places)
+	Gemini API with Google Maps Grounding
+	Uses live Google Maps place and geography data (tools: [{ googleMaps: {} }] + latLng) so generated stops are real, current, and within actual walking range.
+	Interactive Map
+	Leaflet + OpenStreetMap tiles
+	Free interactive map for pin-drop setup and live hunt view (checkpoint pins + player's own local GPS dot). Deep-links each stop to Google Maps for turn-by-turn walking directions.
+	
+
+Note on Google Maps Attribution: When using Google Maps Grounding, display the returned Google Maps source URLs for each stop along with unedited Google Maps attribution text (translate="no") in the UI.
+2. Location Access Strategy (Big Cities & Small Towns)
+Entering a broad city name like "New York City" or "Boston" is useless for a 2-hour walking hunt—the app needs a tight anchor point (neighborhood, intersection, or current street corner). Implement a 3-tier location funnel so it works everywhere without forcing GPS permission prompts on page load.
+
+
+Tier
+	Mechanism
+	How It Works
+	Purpose
+	1. Exact GPS (Primary)
+	Browser navigator.geolocation.getCurrentPosition()
+	Triggered ONLY when the Host taps "Use My Location" (never on initial page load). Returns exact lat/lng. Requires HTTPS (automatic on Workers).
+	Starting a hunt right outside your door or on a street corner.
+	2. Manual Search + Pin Drop (Fallback & Big Cities)
+	Address/neighborhood text search (Nominatim/OSM or Google Geocoding) + draggable Leaflet map pin
+	Host types "North End, Boston", "Lake Placid, NY", or "14th & 8th, NYC", then optionally drags the pin onto the exact starting block.
+	Narrowing big cities down to a walkable neighborhood, pre-trip planning, and desktop testing.
+	3. Edge IP Hint (Silent Preview Only)
+	Cloudflare request.cf (latitude, longitude, city, region)
+	GET /api/geo-hint returns rough city coordinates purely to center the setup map preview on first visit. Never submitted as the final hunt anchor without user confirmation.
+	Zero-friction initial map framing before the user taps GPS or searches.
+	Radius Math & Server-Side Sanity Check
+Before calling Gemini, compute a tight search radius so stops form a realistic loop rather than sprawling across town:
+
+
+// Walking loop formula: accounts for round-trip return + time spent solving challenges
+const radiusMiles =
+  mode === "walk"
+    ? Math.min(maxDistanceMiles / 2.2, (durationMinutes / 60) * 1.2)
+    : mode === "bike"
+      ? Math.min(maxDistanceMiles / 2.2, (durationMinutes / 60) * 4.5)
+      : Math.min(maxDistanceMiles / 2.2, (durationMinutes / 60) * 12);
+
+After Gemini returns candidate stops, run a server-side Haversine distance filter in the Worker to strip any stop exceeding radiusMiles * 1.25 from the anchor point before inserting the hunt into D1.
+3. Co-Op Team Mechanics (1–4 Players, Single Team)
+Keep multiplayer frictionless—zero accounts, zero passwords, zero competing-team complexity.
+
+
+* Lobby & Join Flow:
+   * Host configures location, duration (30m–4h), mode/distance, and vibe (classic, weird_local, bar_hop, family), then generates the hunt.
+   * Backend generates a short, human-friendly 4-character room code (excluding ambiguous characters like 0/O/1/I, e.g., PLCD) plus a shareable link (/h/PLCD) and client-rendered QR code.
+   * Up to 4 players total (Host + 3 teammates) join by entering a display name. Backend returns an opaque player_token stored in localStorage so refreshes keep the player signed into the team.
+   * Joining a room that already has 4 players returns 409 Conflict ("This hunt team is full (4/4 players)").
+* Shared Synchronized Timer:
+   * Hunts start in lobby status while teammates join.
+   * When Host taps "Start Hunt", backend stamps started_at (UTC ISO timestamp) and switches status to active. All 4 phones compute remaining time locally from started_at + duration_minutes so timers stay synchronized without drift. (Late teammates up to the 4-player cap can still join mid-hunt.)
+* Shared Checklist & Attribution:
+   * Any teammate can mark a stop's main challenge or bonus complete, submit a text answer, or upload a photo.
+   * UI stamps attribution on each completed item (e.g., "Completed by Sarah • +100 pts") and updates the single shared team score.
+   * Teams can walk together or split up for a block to grab nearby bonus clues simultaneously.
+* No Teammate GPS Tracking (v1 Privacy & Battery Rule):
+   * Each phone renders its own local blue GPS dot on the Leaflet map via watchPosition() for easy navigation. Do NOT broadcast continuous player coordinates to the backend in v1.
+4. Photo Storage & Client-Side Compression Pipeline
+Because up to 4 teammates are using separate phones, photos must sync across devices via Cloudflare R2—but aggressive client-side compression keeps uploads instant on cell networks and keeps R2 permanently free.
+
+
+1. Native Capture: Use <input type="file" accept="image/*" capture="environment"> on stop cards.
+2. Client-Side Resize & Compress: Before uploading, draw the selected file onto an offscreen <canvas>, constrain longest edge to 1024px, and export as JPEG (quality: 0.75). This shrinks 5 MB phone photos down to ~100–150 KB.
+3. Offline Resilience: Save the compressed blob to local IndexedDB immediately for instant optimistic UI rendering and automatic retry if the user is in a cellular dead zone.
+4. Upload to R2 via Worker: PUT /api/hunts/:code/stops/:stopId/photo validates player membership, writes the JPEG to R2 under key hunts/{hunt_id}/{stop_id}/{photo_id}.jpg, and records metadata in D1. Allow multiple photos per stop (or latest-wins with thumbnail strip) so two teammates snapping the same landmark don't overwrite each other.
+5. Auto-Expiry Lifecycle Rule: Configure an R2 bucket lifecycle policy to automatically delete objects after 7 days (or 72 hours) so storage stays comfortably within the 10 GB free tier forever.
+6. End-of-Hunt Recap: On the Finish screen, fetch the team's R2 photos and render a downloadable/shareable "Hunt Recap" collage right in the browser using HTML Canvas (canvas.toBlob() + navigator.share()).
+7. Optional Stretch Goal — AI Photo Judge: Inside the upload endpoint, optionally pass the 100 KB JPEG buffer to a fast Gemini vision model to return { verified: boolean, snarky_comment: string }. Treat AI judging as playful commentary with a manual override button so a false negative never blocks a team's points.
+5. Data Model (D1 SQL Schema & JSON Contracts)
+Cloudflare D1 Schema (migrations/0001_init.sql)
+CREATE TABLE hunts (
+  id TEXT PRIMARY KEY,
+  code TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  anchor_label TEXT NOT NULL,
+  anchor_lat REAL NOT NULL,
+  anchor_lng REAL NOT NULL,
+  duration_minutes INTEGER NOT NULL,
+  mode TEXT NOT NULL,              -- 'walk' | 'bike' | 'car'
+  max_distance_miles REAL NOT NULL,
+  vibe TEXT NOT NULL,              -- 'classic' | 'weird_local' | 'bar_hop' | 'family'
+  status TEXT NOT NULL DEFAULT 'lobby', -- 'lobby' | 'active' | 'finished'
+  started_at TEXT,                 -- UTC ISO string once host starts timer
+  finished_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+
+CREATE TABLE players (
+  id TEXT PRIMARY KEY,
+  hunt_id TEXT NOT NULL REFERENCES hunts(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  is_host INTEGER NOT NULL DEFAULT 0,
+  joined_at TEXT NOT NULL
+);
+
+
+CREATE TABLE stops (
+  id TEXT PRIMARY KEY,
+  hunt_id TEXT NOT NULL REFERENCES hunts(id) ON DELETE CASCADE,
+  stop_order INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  lat REAL NOT NULL,
+  lng REAL NOT NULL,
+  maps_url TEXT NOT NULL,
+  blurb TEXT NOT NULL,
+  challenge_type TEXT NOT NULL,    -- 'photo' | 'text' | 'action'
+  challenge_prompt TEXT NOT NULL,
+  challenge_points INTEGER NOT NULL,
+  bonus_type TEXT,                 -- 'photo' | 'text' | 'action' | null
+  bonus_prompt TEXT,
+  bonus_points INTEGER DEFAULT 0,
+  challenge_done_by TEXT,          -- player display_name
+  challenge_done_at TEXT,
+  challenge_text_answer TEXT,
+  bonus_done_by TEXT,
+  bonus_done_at TEXT,
+  bonus_text_answer TEXT
+);
+
+
+CREATE TABLE stop_photos (
+  id TEXT PRIMARY KEY,
+  hunt_id TEXT NOT NULL REFERENCES hunts(id) ON DELETE CASCADE,
+  stop_id TEXT NOT NULL REFERENCES stops(id) ON DELETE CASCADE,
+  uploaded_by TEXT NOT NULL,       -- player display_name
+  r2_key TEXT NOT NULL,
+  ai_verified INTEGER,             -- null | 0 | 1
+  ai_comment TEXT,
+  created_at TEXT NOT NULL
+);
+
+
+CREATE INDEX idx_players_hunt ON players(hunt_id);
+CREATE INDEX idx_stops_hunt ON stops(hunt_id, stop_order);
+CREATE INDEX idx_photos_hunt ON stop_photos(hunt_id, stop_id);
+AI Hunt Generator Output Contract (Zod-Validated JSON)
+{
+  "title": "Mirror Lake & Miracle Loop",
+  "est_miles": 1.8,
+  "stops": [
+    {
+      "order": 1,
+      "name": "Palace Theater",
+      "lat": 44.2845,
+      "lng": -73.9841,
+      "maps_url": "https://maps.google.com/?cid=...",
+      "blurb": "Vintage village marquee anchoring Main Street.",
+      "challenge": {
+        "type": "photo",
+        "prompt": "Photograph the marquee showing whatever is playing tonight.",
+        "points": 75
+      },
+      "bonus": {
+        "type": "text",
+        "prompt": "Invent a 5-word Olympic sequel to one movie on the sign.",
+        "points": 25
+      }
+    }
+  ]
+}
+6. Hono API Routes Specification
+Method & Path
+	Auth
+	Purpose
+	GET /api/geo-hint
+	Public
+	Returns { lat, lng, city, region } from Cloudflare request.cf to center initial map preview.
+	GET /api/geocode?q=...
+	Public
+	Proxies neighborhood/city lookup and returns { label, lat, lng } for pin-drop anchoring.
+	POST /api/hunts
+	Public
+	Validates setup params, computes radius, calls Gemini + Maps Grounding, filters via Haversine, creates hunt + host player in D1, returns { code, player_token, hunt }.
+	POST /api/hunts/:code/join
+	Public
+	Validates room exists and player_count < 4. Creates player row and returns { player_token, player, hunt }.
+	POST /api/hunts/:code/start
+	Host token
+	Sets status = 'active' and started_at = now() in D1.
+	GET /api/hunts/:code
+	Player token
+	Returns full live hunt state: hunt metadata, players list (up to 4), stops, completions, photos, and calculated team score. Polled every 5s.
+	POST /api/hunts/:code/stops/:stopId/complete
+	Player token
+	Marks main challenge or bonus complete/incomplete with player attribution and optional text answer.
+	PUT /api/hunts/:code/stops/:stopId/photo
+	Player token
+	Accepts compressed JPEG (<= 500 KB), stores in R2, optionally runs Gemini vision judge, saves stop_photos row, and marks photo challenge done.
+	GET /api/photos/:huntId/:stopId/:file
+	Player token / signed
+	Streams photo from R2 with Cache-Control: public, max-age=86400.
+	POST /api/hunts/:code/finish
+	Host token
+	Marks status = 'finished' and freezes finished_at for the final recap screen.
+	7. Build Plan & CLI Agent Implementation Checklist
+Target: 5-hour MVP sprint to a working, playable 4-person mobile web app.
+Phase 1 — Infrastructure & Location Picker (~1 hr)
+* Initialize Cloudflare Workers + Hono + Static Assets project with wrangler.toml bindings for DB (D1) and PHOTOS (R2), plus GEMINI_API_KEY secret.
+* Apply migrations/0001_init.sql to local and remote D1 databases; configure 7-day object expiry rule on the R2 bucket.
+* Implement GET /api/geo-hint and GET /api/geocode.
+* Build mobile-first Setup UI: "Use My Location" GPS button, neighborhood/city search box, draggable Leaflet pin-drop map, Duration slider (30m–4h), Mode/Max Distance controls, Vibe selector, and Host Name input.
+Phase 2 — Grounded Hunt Generator (~1 hr)
+* Implement POST /api/hunts using Gemini API with Google Maps Grounding (googleMaps tool + latLng) and strict Zod schema validation.
+* Add server-side radius calculation and Haversine distance filter to remove out-of-range stops.
+* Generate 4-character collision-checked room codes and persist hunts, host players row, and stops in a D1 batch transaction.
+Phase 3 — Co-Op Lobby & Sync Engine (~1 hr)
+* Implement POST /api/hunts/:code/join (enforcing MAX_PLAYERS = 4 atomically), POST /api/hunts/:code/start, and GET /api/hunts/:code.
+* Build Lobby UI showing room code, one-tap Copy Invite Link, inline QR code, live roster (1/4 to 4/4 players), and Host "Start Hunt" button.
+* Wire client-side 5-second polling loop (paused when tab is hidden, immediate fetch on visibilitychange or user action) and localStorage session restore.
+Phase 4 — Active Hunt UI, Map & R2 Photos (~1.5 hrs)
+* Build Active Hunt HUD: synchronized countdown timer (from started_at), live shared team score, progress bar, and List / Leaflet Map view toggle.
+* Build expandable Stop Cards showing blurb, challenge + bonus checkboxes with teammate attribution, "Open in Google Maps" deep link, and required Google Maps attribution footer.
+* Implement client-side camera capture -> offscreen <canvas> compression (1024px, JPEG 0.75) -> IndexedDB offline queue -> PUT /api/hunts/:code/stops/:stopId/photo -> R2 storage + shared team photo thumbnails.
+Phase 5 — Finish Screen & Stretch Polish (~0.5 hr)
+* Build Finish / Recap screen: final team score, time remaining, player contribution stats, full shared photo gallery, and client-side Canvas "Share Recap" image generator.
+* (Optional Stretch) Wire playful AI photo verification into the photo upload endpoint with manual override.
+8. Explicitly Deferred to Phase 2 (Do Not Build in v1)
+* Competing teams (Team A vs. Team B lobbies, team-vs-team leaderboards, stealable checkpoints).
+* Real-time WebSocket rooms via Cloudflare Durable Objects (upgrade path if live competing-team races are added later).
+* User accounts, authentication, or persistent cross-hunt profiles.
+* Live teammate GPS sharing on the map.

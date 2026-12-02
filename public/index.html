@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Scavengah — Play Dead Later</title>
+<link rel="icon" href="/logo-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/app.css">
+<script>
+  // Pick the screen before first paint: / = landing, /new = setup, /h/CODE = hunt.
+  (function () {
+    var p = location.pathname;
+    document.documentElement.className = p.indexOf("/h/") === 0 ? "route-hunt" : p === "/new" || p === "/new/" ? "route-new" : "route-landing";
+  })();
+</script>
+</head>
+<body>
+<main id="app">
+  <section id="landing" class="landing">
+    <img class="hero-logo" src="/logo-1024.png" srcset="/logo-1024.png 1024w, /logo.png 2048w" sizes="min(92vw, 560px)"
+         width="1024" height="1024" alt="Scavengah — an opossum in a flat cap holding a camera. Play dead later.">
+    <p class="lede">Real places. Real challenges. Play dead later.</p>
+    <a class="btn big" href="/new">Start a Hunt</a>
+    <form id="joinForm" class="join" autocomplete="off">
+      <label for="joinCode">Got a hunt code?</label>
+      <div class="row">
+        <input id="joinCode" maxlength="4" placeholder="ABCD" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Hunt code">
+        <button class="btn secondary" type="submit">Join</button>
+      </div>
+      <p id="joinMsg" class="hint" role="status"></p>
+    </form>
+  </section>
+
+  <form id="setup" autocomplete="off">
+    <header class="brand">
+      <a href="/" aria-label="Scavengah home"><img src="/logo-192.png" alt="Scavengah" width="96" height="96"></a>
+      <p class="tag">Real places. Real challenges. Play dead later.</p>
+    </header>
+
+    <section class="card">
+      <h2>1 · Where are we starting?</h2>
+      <button type="button" id="gps" class="btn secondary">📍 Use My Location</button>
+      <div class="row">
+        <input id="q" type="search" placeholder="Neighborhood, address, or town" aria-label="Search location">
+        <button type="button" id="search" class="btn">Search</button>
+      </div>
+      <ul id="results" class="results" hidden></ul>
+      <div id="map" aria-label="Start location map"></div>
+      <p id="anchor" class="hint">Drag the pin onto your exact starting block.</p>
+    </section>
+
+    <section class="card">
+      <h2>2 · The hunt</h2>
+      <label>Duration: <strong id="durLabel">2 h</strong>
+        <input id="dur" type="range" min="30" max="240" step="15" value="120">
+      </label>
+      <div class="row">
+        <label class="grow">Mode
+          <select id="mode"><option value="walk">On foot</option><option value="bike">Bike</option><option value="car">Car</option></select>
+        </label>
+        <label class="grow">Max distance (mi)
+          <input id="dist" type="number" min="0.5" max="50" step="0.5" value="3">
+        </label>
+      </div>
+      <fieldset>
+        <legend>Vibe</legend>
+        <div class="chips" id="vibes">
+          <label><input type="radio" name="vibe" value="classic" checked><span>Classic</span></label>
+          <label><input type="radio" name="vibe" value="weird_local"><span>Weird Local</span></label>
+          <label><input type="radio" name="vibe" value="bar_hop"><span>Bar Hop</span></label>
+          <label><input type="radio" name="vibe" value="family"><span>Family</span></label>
+        </div>
+      </fieldset>
+    </section>
+
+    <section class="card">
+      <h2>3 · Who's hosting?</h2>
+      <input id="name" required maxlength="24" placeholder="Your display name">
+    </section>
+
+    <button class="btn big" id="go" type="submit">Generate Hunt</button>
+    <p id="msg" class="hint" role="status"></p>
+  </form>
+</main>
+<script src="/vendor/qrcode.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module">
+  const p = location.pathname;
+  import(p.indexOf("/h/") === 0 ? "/hunt.js" : p === "/new" || p === "/new/" ? "/setup.js" : "/landing.js");
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+name = "scavengah"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "scavengah"
+database_id = "4a58dc11-6290-41b5-b6dd-3e046f8d3bbe"
+
+# Photos (7-day expiry lifecycle rule configured on the bucket).
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "scavengah-photos"
+
+# Secret: npx wrangler secret put GEMINI_API_KEY   (local: .dev.vars)
