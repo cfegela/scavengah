@@ -10,9 +10,17 @@ export type Env = {
   GEMINI_MODEL?: string;
   GEMINI_BASE_URL?: string; // test override
   PHOTO_JUDGE?: string;     // set to "off" to disable the AI photo judge
+  MAPBOX_TOKEN?: string;    // public, URL-restricted pk. token (wrangler secret, kept out of git)
 };
 
 const app = new Hono<{ Bindings: Env }>();
+
+// Client config. The Mapbox token is public by design (URL-restricted in the Mapbox account); it is
+// served from here only so it stays out of the repo.
+app.get("/api/config", (c) => {
+  c.header("cache-control", "public, max-age=300");
+  return c.json({ mapbox_token: c.env.MAPBOX_TOKEN ?? null });
+});
 
 // Rough, IP-based center for the setup map preview only (never a final anchor).
 app.get("/api/geo-hint", (c) => {

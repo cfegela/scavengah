@@ -29,7 +29,7 @@ Deferred by design (see the plan, section 8): competing teams, Durable Object we
 - **D1 (SQLite)**: hunts, players, stops, photo metadata, rate-limit counters
 - **R2**: compressed JPEGs, 7-day expiry lifecycle rule
 - **Gemini API with Google Maps grounding**: generates stops from live Maps data
-- **Leaflet + OpenStreetMap**: the live hunt map
+- **Leaflet + Mapbox tiles** (`streets-v12`; public URL-restricted token stored as the `MAPBOX_TOKEN` worker secret, served via `/api/config`): the live hunt map
 - Vanilla ES modules on the client (no build step), `qrcode-generator` vendored in `public/vendor/`
 
 ## How it works
@@ -91,6 +91,7 @@ npx wrangler r2 bucket create scavengah-photos
 npx wrangler r2 bucket lifecycle add scavengah-photos expire-7d --expire-days 7 --force
 npm run db:remote                         # apply migrations remotely
 npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put MAPBOX_TOKEN   # public pk. token, URL-restricted to your domain
 ```
 
 Then `npm run deploy`. R2 must be enabled in the Cloudflare dashboard first.

@@ -2,6 +2,10 @@ import { el } from "/dom.js";
 import { createUploader } from "/photo.js";
 
 const TRAVEL = { walk: "walking", bike: "bicycling", car: "driving" };
+const MAPBOX_STYLE = "streets-v12";
+// The (public, URL-restricted) Mapbox token comes from the worker so it stays out of the repo.
+let configP = null;
+const loadConfig = () => (configP ??= fetch("/api/config").then((r) => r.json()).catch(() => ({})));
 const pad = (n) => String(n).padStart(2, "0");
 const fmtClock = (s) => `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 const safeUrl = (u) => (typeof u === "string" && u.startsWith("https://") ? u : "#");
@@ -45,7 +49,7 @@ export function createActive(ctx) {
         el("div", { class: "hud" }, r.timer, r.score), el("div", { class: "bar" }, r.bar), r.progress),
       el("div", { class: "seg", role: "group", "aria-label": "View" }, r.listBtn, r.mapBtn),
       r.list, r.mapWrap, r.finish, r.team,
-      el("p", { class: "attrib" }, "Place data from ", el("span", { translate: "no" }, "Google Maps"), ". Map tiles © OpenStreetMap contributors."),
+      el("p", { class: "attrib" }, "Place data from ", el("span", { translate: "no" }, "Google Maps"), ". Map tiles © Mapbox © OpenStreetMap contributors."),
     );
     tickId = setInterval(updateTimer, 1000);
     uploader.pending().then((p) => { pending = p; if (r) updateCards(); });
@@ -266,7 +270,14 @@ export function createActive(ctx) {
     if (map) return true;
     if (typeof L === "undefined") { toast("The map couldn't load — check your connection."); return false; }
     map = L.map(r.mapEl);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+    const m = map;
+    loadConfig().then(({ mapbox_token }) => {
+      if (!mapbox_token) { toast("The map tiles couldn't load."); return; }
+      L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/${MAPBOX_STYLE}/tiles/512/{z}/{x}/{y}@2x?access_token=${mapbox_token}`, {
+        tileSize: 512, zoomOffset: -1, maxZoom: 20,
+        attribution: '&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      }).addTo(m);
+    });
     const a = state.hunt.anchor;
     L.marker([a.lat, a.lng], { icon: pinIcon("⚑", "start"), title: "Start" }).addTo(map);
     map.setView([a.lat, a.lng], 15);
