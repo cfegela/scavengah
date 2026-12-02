@@ -49,7 +49,7 @@ export function createActive(ctx) {
         el("div", { class: "hud" }, r.timer, r.score), el("div", { class: "bar" }, r.bar), r.progress),
       el("div", { class: "seg", role: "group", "aria-label": "View" }, r.listBtn, r.mapBtn),
       r.list, r.mapWrap, r.finish, r.team,
-      el("p", { class: "attrib" }, "Place data from ", el("span", { translate: "no" }, "Google Maps"), ". Map tiles © Mapbox © OpenStreetMap contributors."),
+      el("p", { class: "attrib" }, "Place data from ", el("span", { translate: "no" }, "Google Maps"), "."), // tile credit lives in the map's own attribution control (required by Mapbox)
     );
     tickId = setInterval(updateTimer, 1000);
     uploader.pending().then((p) => { pending = p; if (r) updateCards(); });
