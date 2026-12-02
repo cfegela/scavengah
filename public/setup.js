@@ -30,7 +30,7 @@ function setAnchor(lat, lng, label, barText) {
 $("q").addEventListener("input", () => {
   if (!anchor) return;
   anchor = null;
-  $("anchor").textContent = "Search for the address you want to start from.";
+  $("anchor").textContent = "";
 });
 
 // GPS only on an explicit tap (never on page load).
@@ -65,9 +65,6 @@ async function search() {
 $("search").onclick = search;
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); search(); } });
 
-const fmtDur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? " " + (m % 60) + " min" : ""}`);
-$("dur").oninput = () => ($("durLabel").textContent = fmtDur(+$("dur").value));
-
 $("setup").onsubmit = async (e) => {
   e.preventDefault();
   if (!anchor) {
@@ -78,7 +75,7 @@ $("setup").onsubmit = async (e) => {
   }
   const body = {
     anchor, name: $("name").value.trim(),
-    duration_minutes: +$("dur").value, mode: $("mode").value,
+    duration_minutes: +document.querySelector("input[name=duration]:checked").value, mode: $("mode").value,
     max_distance_miles: +$("dist").value,
     vibe: document.querySelector("input[name=vibe]:checked").value,
   };

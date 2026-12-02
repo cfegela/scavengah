@@ -23,38 +23,35 @@
          width="1024" height="1024" alt="Scavengah — an opossum in a flat cap holding a camera. Play dead later.">
     <p class="lede">Real places. Real challenges. Play dead later.</p>
     <a class="btn big" href="/new">Start a Hunt</a>
-    <form id="joinForm" class="join" autocomplete="off">
-      <label for="joinCode">Got a hunt code?</label>
-      <div class="row">
-        <input id="joinCode" maxlength="4" placeholder="ABCD" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Hunt code">
-        <button class="btn secondary" type="submit">Join</button>
-      </div>
-      <p id="joinMsg" class="hint" role="status"></p>
-    </form>
   </section>
 
   <form id="setup" autocomplete="off">
     <header class="brand">
-      <a href="/" aria-label="Scavengah home"><img src="/logo-384.png" alt="Scavengah" width="176" height="176"></a>
+      <a href="/" aria-label="Scavengah home"><img src="/logo-512.png" alt="Scavengah" width="208" height="208"></a>
       <p class="tag">Real places. Real challenges. Play dead later.</p>
     </header>
 
     <section class="card">
       <h2>1 · Where are we starting?</h2>
       <button type="button" id="gps" class="btn secondary">📍 Use My Location</button>
-      <div class="row">
+      <div class="row search-row">
         <input id="q" type="search" placeholder="...or enter full street address" aria-label="Full street address" autocomplete="off">
         <button type="button" id="search" class="btn">Search</button>
       </div>
       <ul id="results" class="results" hidden></ul>
-      <p id="anchor" class="hint">Use your location, or search for the address you want to start from.</p>
+      <p id="anchor" class="hint" role="status"></p>
     </section>
 
     <section class="card">
       <h2>2 · The hunt</h2>
-      <label>Duration: <strong id="durLabel">2 h</strong>
-        <input id="dur" type="range" min="30" max="240" step="15" value="120">
-      </label>
+      <fieldset class="first">
+        <legend>Duration</legend>
+        <div class="chips" id="durations">
+          <label><input type="radio" name="duration" value="60"><span>1 hour</span></label>
+          <label><input type="radio" name="duration" value="120" checked><span>2 hours</span></label>
+          <label><input type="radio" name="duration" value="180"><span>3 hours</span></label>
+        </div>
+      </fieldset>
       <div class="row">
         <label class="grow">Mode
           <select id="mode"><option value="walk">On foot</option><option value="bike">Bike</option><option value="car">Car</option></select>
@@ -75,7 +72,7 @@
     </section>
 
     <section class="card">
-      <h2>3 · Who's hosting?</h2>
+      <h2>3 · Who's guiding the hunt?</h2>
       <input id="name" required maxlength="24" placeholder="Your display name">
     </section>
 
@@ -86,8 +83,9 @@
 <script src="/vendor/qrcode.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module">
-  const p = location.pathname;
-  import(p.indexOf("/h/") === 0 ? "/hunt.js" : p === "/new" || p === "/new/" ? "/setup.js" : "/landing.js");
+  const p = location.pathname; // the landing page is static HTML and needs no script
+  if (p.indexOf("/h/") === 0) import("/hunt.js");
+  else if (p === "/new" || p === "/new/") import("/setup.js");
 </script>
 </body>
 </html>

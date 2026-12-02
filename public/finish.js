@@ -31,7 +31,7 @@ export function createFinish(ctx) {
     r.recap.append(r.createBtn);
     r.galleryCard.append(el("h2", {}, "Team photos"), r.gallery);
     ctx.mount(
-      el("a", { href: "/", "aria-label": "Scavengah home" }, el("img", { class: "mini-logo", src: "/logo-384.png", alt: "Scavengah", width: 176, height: 176 })),
+      el("a", { href: "/", "aria-label": "Scavengah home" }, el("img", { class: "mini-logo", src: "/logo-512.png", alt: "Scavengah", width: 208, height: 208 })),
       el("p", { class: "tag center" }, "Hunt complete!"), r.title,
       el("section", { class: "card center" }, r.score, r.meta),
       el("section", { class: "card" }, el("h2", {}, "Who did what"),
