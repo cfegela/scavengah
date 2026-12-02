@@ -14,7 +14,7 @@ v1 (co-op edition) is feature-complete except the optional stretch goal.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Worker + Hono + D1 schema, geo-hint/geocode, setup UI with GPS / search / pin drop | done |
+| 1 | Worker + Hono + D1 schema, geo-hint/geocode, setup UI with GPS / address search | done |
 | 2 | Gemini + Maps-grounded hunt generator, radius math, Haversine filter, room codes | done |
 | 3 | Join / start / state API, lobby (code, invite link, QR, roster), 5s polling, session restore | done |
 | 4 | Stop cards, task completion, Leaflet map + own GPS dot, photo pipeline to R2, offline queue | done |
@@ -29,12 +29,12 @@ Deferred by design (see the plan, section 8): competing teams, Durable Object we
 - **D1 (SQLite)**: hunts, players, stops, photo metadata, rate-limit counters
 - **R2**: compressed JPEGs, 7-day expiry lifecycle rule
 - **Gemini API with Google Maps grounding**: generates stops from live Maps data
-- **Leaflet + OpenStreetMap**: setup pin-drop and live hunt map
+- **Leaflet + OpenStreetMap**: the live hunt map
 - Vanilla ES modules on the client (no build step), `qrcode-generator` vendored in `public/vendor/`
 
 ## How it works
 
-- **Location funnel:** GPS only when the host taps "Use My Location"; otherwise address search plus a draggable pin. An IP hint only frames the map, never sets the start point.
+- **Choosing a start:** GPS only when the host taps "Use My Location"; otherwise they search for a full street address and pick a result, which fills the search bar and becomes the start point. Editing the bar clears the selection so what is shown is always what is used.
 - **Generation:** the search radius is `min(maxDistance / 2.2, hours * speed)`. Gemini proposes stops with Maps grounding. The server then snaps each stop to Maps' real coordinates, drops stops Maps didn't confirm, and Haversine-filters anything beyond `radius * 1.25`. Malformed JSON from the model is repaired, with one retry.
 - **Co-op sync:** clients poll `GET /api/hunts/:code` every 5s (paused when the tab is hidden, immediate on action or `visibilitychange`). Timers derive from `started_at` with server clock-skew correction. Stops stay hidden in the lobby.
 - **Joining:** the 4-player cap and unique display names are enforced atomically in a single SQL insert. Players hold an opaque token in `localStorage`; only its SHA-256 hash is stored.
@@ -47,7 +47,7 @@ Deferred by design (see the plan, section 8): competing teams, Durable Object we
 
 | Method & path | Auth | Purpose |
 |---|---|---|
-| `GET /api/geo-hint` | none | Approximate city from `request.cf` (map framing only) |
+| `GET /api/geo-hint` | none | Approximate city from `request.cf` (currently unused by the UI) |
 | `GET /api/geocode?q=` | none | Nominatim proxy |
 | `POST /api/hunts` | none (rate limited) | Generate and create a hunt, returns code and host token |
 | `POST /api/hunts/:code/join` | none | Join (max 4), returns player token |

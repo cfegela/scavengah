@@ -1,42 +1,49 @@
 const $ = (id) => document.getElementById(id);
-let anchor = null; // { lat, lng, label }
+let anchor = null; // { lat, lng, label } — set only by GPS or by picking a search result
 
-const map = L.map("map", { zoomControl: true }).setView([39.83, -98.58], 4);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
-}).addTo(map);
-let pin = null;
-
-function setAnchor(lat, lng, label, zoom = 16) {
-  anchor = { lat, lng, label: label || `${lat.toFixed(4)}, ${lng.toFixed(4)}` };
-  if (!pin) {
-    pin = L.marker([lat, lng], { draggable: true }).addTo(map);
-    pin.on("dragend", () => {
-      const p = pin.getLatLng();
-      setAnchor(p.lat, p.lng, anchor.label.split(" (")[0] + " (pin)", map.getZoom());
-    });
-  } else pin.setLatLng([lat, lng]);
-  map.setView([lat, lng], zoom);
-  $("anchor").textContent = `Start: ${anchor.label}`;
+/** "Olympic Center, 2634, Main Street, Village of Lake Placid, Town of North Elba, Essex County, New York, 12946, United States"
+ *  -> "Olympic Center, 2634 Main Street, Lake Placid, New York" */
+function shortLabel(full) {
+  const parts = full.split(",").map((p) => p.trim()).filter(Boolean);
+  const kept = parts
+    .filter((p, i) => i < parts.length - 1)                                   // drop the country
+    .filter((p) => !/\b(County|Parish|Borough)$/i.test(p) && !/^\d{5}(-\d{4})?$/.test(p)) // county, US zip
+    .filter((p) => !/^(Town|Township|Village|City|Borough) of /i.test(p) || /^(Village|City) of /i.test(p)) // admin noise
+    .map((p) => p.replace(/^(Village|City) of /i, ""));
+  const merged = [];
+  for (let i = 0; i < kept.length; i++) {
+    if (/^\d+[A-Za-z]?$/.test(kept[i]) && kept[i + 1]) merged.push(`${kept[i]} ${kept[++i]}`); // "2634" + "Main Street"
+    else merged.push(kept[i]);
+  }
+  return merged.slice(0, 4).join(", ") || full;
 }
 
-// Tier 3: silent IP hint — only frames the map, never sets the anchor.
-fetch("/api/geo-hint").then((r) => r.json()).then((h) => {
-  if (!anchor) map.setView([h.lat, h.lng], h.approximate ? 4 : 11);
-}).catch(() => {});
+function setAnchor(lat, lng, label, barText) {
+  anchor = { lat, lng, label: label.slice(0, 200) };
+  $("q").value = barText ?? label;
+  $("results").hidden = true;
+  $("anchor").textContent = `✓ Starting at: ${label}`;
+  $("msg").textContent = "";
+}
 
-// Tier 1: GPS only on explicit tap.
+// Editing the bar after choosing a place means the old choice no longer matches what's shown.
+$("q").addEventListener("input", () => {
+  if (!anchor) return;
+  anchor = null;
+  $("anchor").textContent = "Search for the address you want to start from.";
+});
+
+// GPS only on an explicit tap (never on page load).
 $("gps").onclick = () => {
-  if (!navigator.geolocation) return ($("msg").textContent = "Geolocation not supported — use search.");
+  if (!navigator.geolocation) return ($("msg").textContent = "Geolocation not supported — enter an address instead.");
   $("gps").disabled = true;
   navigator.geolocation.getCurrentPosition(
-    (p) => { $("gps").disabled = false; setAnchor(p.coords.latitude, p.coords.longitude, "My location"); },
-    () => { $("gps").disabled = false; $("msg").textContent = "Couldn't get location — try searching instead."; },
+    (p) => { $("gps").disabled = false; setAnchor(p.coords.latitude, p.coords.longitude, "My current location"); },
+    () => { $("gps").disabled = false; $("msg").textContent = "Couldn't get your location — enter an address instead."; },
     { enableHighAccuracy: true, timeout: 15000 },
   );
 };
 
-// Tier 2: search + pin drop.
 async function search() {
   const q = $("q").value.trim();
   if (q.length < 2) return;
@@ -44,12 +51,13 @@ async function search() {
   ul.hidden = false; ul.innerHTML = "<li>Searching…</li>";
   try {
     const rows = await (await fetch("/api/geocode?q=" + encodeURIComponent(q))).json();
-    if (!Array.isArray(rows) || !rows.length) { ul.innerHTML = "<li>No matches.</li>"; return; }
+    if (!Array.isArray(rows) || !rows.length) { ul.innerHTML = "<li>No matches. Try adding the city and state.</li>"; return; }
     ul.innerHTML = "";
     for (const r of rows) {
       const li = document.createElement("li");
       li.textContent = r.label;
-      li.onclick = () => { ul.hidden = true; setAnchor(r.lat, r.lng, r.label.split(",").slice(0, 2).join(",").trim()); };
+      // Picking a result fills the search bar with that address and uses it as the start.
+      li.onclick = () => setAnchor(r.lat, r.lng, shortLabel(r.label), r.label);
       ul.append(li);
     }
   } catch { ul.innerHTML = "<li>Search failed — check your connection.</li>"; }
@@ -62,7 +70,12 @@ $("dur").oninput = () => ($("durLabel").textContent = fmtDur(+$("dur").value));
 
 $("setup").onsubmit = async (e) => {
   e.preventDefault();
-  if (!anchor) return ($("msg").textContent = "Pick a starting point first (GPS or search).");
+  if (!anchor) {
+    // They typed an address but never picked a result: run the search and ask them to choose.
+    if ($("q").value.trim().length >= 2) { await search(); $("msg").textContent = "Choose your address from the list, then tap Generate Hunt."; }
+    else $("msg").textContent = "Pick a starting point first (use your location or search for an address).";
+    return;
+  }
   const body = {
     anchor, name: $("name").value.trim(),
     duration_minutes: +$("dur").value, mode: $("mode").value,

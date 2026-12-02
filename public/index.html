@@ -43,12 +43,11 @@
       <h2>1 · Where are we starting?</h2>
       <button type="button" id="gps" class="btn secondary">📍 Use My Location</button>
       <div class="row">
-        <input id="q" type="search" placeholder="Neighborhood, address, or town" aria-label="Search location">
+        <input id="q" type="search" placeholder="...or enter full street address" aria-label="Full street address" autocomplete="off">
         <button type="button" id="search" class="btn">Search</button>
       </div>
       <ul id="results" class="results" hidden></ul>
-      <div id="map" aria-label="Start location map"></div>
-      <p id="anchor" class="hint">Drag the pin onto your exact starting block.</p>
+      <p id="anchor" class="hint">Use your location, or search for the address you want to start from.</p>
     </section>
 
     <section class="card">

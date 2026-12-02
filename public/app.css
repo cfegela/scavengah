@@ -12,7 +12,7 @@ a{color:var(--navy2)}
 /* landing */
 .landing{text-align:center;padding-top:8px}
 .hero-logo{display:block;width:min(92vw,560px);height:auto;margin:0 auto}
-.lede{font-size:1.1rem;color:var(--navy2);margin:.5rem auto 1.25rem;max-width:30ch}
+.lede{font-size:min(1.2rem,calc((100vw - 32px) / 22.5));font-weight:600;color:var(--navy2);margin:.5rem 0 1.25rem;white-space:nowrap}
 .landing .btn.big{display:block;text-decoration:none;text-align:center}
 .join{margin-top:28px;text-align:left}
 .join label{font-weight:600}
@@ -20,7 +20,7 @@ a{color:var(--navy2)}
 
 /* shared */
 .brand{text-align:center}.brand img{display:block;margin:0 auto;max-width:60vw;height:auto}
-.tag{margin:.25rem 0 1rem;color:var(--gold-ink);font-weight:600}
+.tag{margin:.25rem 0 1rem;color:var(--gold-ink);font-weight:600;white-space:nowrap;font-size:min(1rem,calc((100vw - 32px) / 22.5))}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;box-shadow:0 1px 3px rgba(11,18,48,.06)}
 h1{font-size:1.5rem;margin:.25rem 0;text-align:center}
 h2{margin:0 0 10px;font-size:1.05rem;color:var(--navy2)}
@@ -37,7 +37,6 @@ textarea{resize:vertical;min-height:64px}
 .btn.small{padding:6px 10px;font-size:.85rem}
 .btn.ghost{background:none;color:var(--muted);font-weight:600;text-decoration:underline;padding:4px 6px}
 .btn.big{width:100%;font-size:1.15rem;padding:16px}.btn:disabled{opacity:.5;cursor:default}
-#map{height:260px;border-radius:10px;margin-top:8px}
 .hint{font-size:.85rem;color:var(--muted);margin:.5rem 0 0}
 .center{text-align:center}
 .results{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px}
