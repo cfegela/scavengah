@@ -6,7 +6,7 @@ A zero-bloat, mobile-first scavenger hunt generator. Pick a start point, a time 
 
 Live: https://scavengah.cfegela.workers.dev
 
-The full design lives in [`Scavengah — Architecture & Build Plan.txt`](./Scavengah%20%E2%80%94%20Architecture%20%26%20Build%20Plan.txt).
+The original design lives in [`Scavengah — Architecture & Build Plan.txt`](./Scavengah%20%E2%80%94%20Architecture%20%26%20Build%20Plan.txt). The app has since diverged in a few places: there is no setup map or pin drop (address search instead), no hunt-code entry field (join by invite link or QR only), durations are 1, 2 or 3 hours in the UI, and the AI photo judge shipped.
 
 ## Status
 
@@ -15,8 +15,8 @@ v1 (co-op edition) is feature-complete, including the optional AI photo judge.
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Worker + Hono + D1 schema, geo-hint/geocode, setup UI with GPS / address search | done |
-| 2 | Gemini + Maps-grounded hunt generator, radius math, Haversine filter, room codes | done |
-| 3 | Join / start / state API, lobby (code, invite link, QR, roster), 5s polling, session restore | done |
+| 2 | Gemini + Maps-grounded hunt generator, radius math, Haversine filter, short hunt codes | done |
+| 3 | Join / start / state API, lobby (invite link, QR, roster), 5s polling, session restore | done |
 | 4 | Stop cards, task completion, Leaflet map + own GPS dot, photo pipeline to R2, offline queue | done |
 | 5 | Host finish, finish screen (score, per-player stats, gallery), shareable recap collage | done |
 | - | AI photo judge: playful Gemini vision commentary on photo challenges (optional, can be switched off) | done |
@@ -34,14 +34,14 @@ Deferred by design (see the plan, section 8): competing teams, Durable Object we
 
 ## How it works
 
-- **Choosing a start:** GPS only when the host taps "Use My Location"; otherwise they search for a full street address and pick a result, which fills the search bar and becomes the start point. Editing the bar clears the selection so what is shown is always what is used.
+- **Choosing a start:** GPS only when the host taps "Use My Location"; otherwise they search for a full street address and pick a result, which fills the search bar and becomes the start point. Editing the bar clears the selection so what is shown is always what is used. Duration is 1, 2 or 3 hours in the UI (default 2); the API accepts 30-240 minutes.
 - **Generation:** the search radius is `min(maxDistance / 2.2, hours * speed)`. Gemini proposes stops with Maps grounding. The server then snaps each stop to Maps' real coordinates, drops stops Maps didn't confirm, and Haversine-filters anything beyond `radius * 1.25`. Malformed JSON from the model is repaired, with one retry.
 - **Co-op sync:** clients poll `GET /api/hunts/:code` every 5s (paused when the tab is hidden, immediate on action or `visibilitychange`). Timers derive from `started_at` with server clock-skew correction. Stops stay hidden in the lobby.
-- **Joining:** the 4-player cap and unique display names are enforced atomically in a single SQL insert. Players hold an opaque token in `localStorage`; only its SHA-256 hash is stored.
+- **Joining:** teammates join through the invite link (`/h/CODE`) or its QR code; there is no code-entry field. The 4-player cap and unique display names are enforced atomically in a single SQL insert. Players hold an opaque token in `localStorage`; only its SHA-256 hash is stored.
 - **Photos:** camera capture, resize to 1024px, JPEG 0.75, saved to IndexedDB, uploaded with retry. Client-generated ids make retries idempotent. Photo URLs are unguessable UUID capability links (cacheable, expire in 7 days).
 - **Finishing:** the host ends the hunt; otherwise it auto-finishes 15 minutes after the time budget. Queued photos are still accepted for 30 minutes afterward (gallery only, score is locked).
 - **Privacy:** each phone shows only its own GPS dot. No coordinates are sent to the server.
-- **AI photo judge:** after a photo uploads (the response returns first), Gemini vision compares it to the challenge and writes a one-line quip plus a verdict. It is commentary only: points are awarded on upload and are never withheld or removed because of the verdict. A skeptical verdict shows an "Overrule the judge" button. Failures are swallowed (no comment is fine). Each call logs its token counts (`photo-judge verified=… tokens in=… out=…`, visible in `wrangler tail`) so the real cost can be measured. About 1.2k tokens in and 30 out per photo in testing. Disable it with `PHOTO_JUDGE=off` (`.dev.vars` locally, a Worker variable in production).
+- **AI photo judge:** after a photo uploads (the response returns first), Gemini vision compares it to the challenge and writes a one-line quip plus a verdict. It is commentary only: points are awarded on upload and are never withheld or removed because of the verdict. A skeptical verdict shows an "Overrule the judge" button. Failures are swallowed (no comment is fine). Each call logs its token counts (`photo-judge verified=… tokens in=… out=…`, visible in `wrangler tail`) so the real cost can be measured. About 1.2k tokens in and 30 out per photo in testing. Disable it with `PHOTO_JUDGE=off` (in `.dev.vars` locally; in the `[vars]` block of `wrangler.toml` for production, then redeploy).
 - **Generating screen:** hunt generation is one opaque model call (about 4-7s in testing), so the progress bar is time-based: it eases toward ~92% and never reaches 100% on its own, then sprints to the end when the hunt arrives. An error returns to the form with the message.
 - **Cost guard:** hunt generation is rate limited per IP (3/minute, 20/hour) in D1, because each hunt costs a Gemini call.
 
@@ -93,19 +93,24 @@ npm run db:remote                         # apply migrations remotely
 npx wrangler secret put GEMINI_API_KEY
 ```
 
-Then `npm run deploy`. R2 must be enabled in the Cloudflare dashboard first. After deploying, confirm new API routes respond; if one 404s, deploy again.
+Then `npm run deploy`. R2 must be enabled in the Cloudflare dashboard first.
+
+For later releases: if a release adds a migration, run `npm run db:remote` **before** `npm run deploy` (the new code expects the new columns). After deploying, confirm new API routes respond; once a deploy skipped the Worker code and a second `npm run deploy` fixed it.
 
 ## Layout
 
 ```
 src/
   index.ts            Worker entry: geo-hint, geocode, photo streaming, static fallback
-  routes/hunts.ts     create / join / start / state / complete / photo / finish
+  routes/hunts.ts     create / join / start / state / complete / photo / finish / overrule, photo judge runner
   lib/                geo math, Gemini client, grounding, photo judge, JSON repair, ids, Zod schemas
 migrations/           D1 schema (0001 init, 0002 rate limits, 0003 photo judge overrule)
-public/               PWA: landing, setup, lobby, active hunt, finish/recap
-  hunt.js             /h/CODE router, polling, lobby, join
-  active.js           stop cards, map, completion
+public/               PWA (no build step)
+  index.html          landing page, setup form and generating screen; picks the screen by URL
+  setup.js            /new: location + hunt options, generate, progress bar
+  hunt.js             /h/CODE: join, lobby, polling, screen switching
+  active.js           stop cards, map, completion, judge notes
+  dom.js              tiny element builder (text only, never parsed as HTML)
   finish.js, recap.js finish screen and canvas recap collage
   photo.js            compress, IndexedDB queue, retrying uploader
 test/                 node:test unit tests
