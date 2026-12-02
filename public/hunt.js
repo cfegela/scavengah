@@ -12,7 +12,7 @@ let state = null, view = null, offset = 0, pollTimer = null, polling = false;
 const refs = {};
 
 const mount = (...nodes) => { app.replaceChildren(...nodes); };
-const logo = () => el("a", { href: "/", "aria-label": "Scavengah home" }, el("img", { class: "mini-logo", src: "/logo-192.png", alt: "Scavengah", width: 96, height: 96 }));
+const logo = () => el("a", { href: "/", "aria-label": "Scavengah home" }, el("img", { class: "mini-logo", src: "/logo-384.png", alt: "Scavengah", width: 176, height: 176 }));
 const api = (path, opts = {}) => {
   const s = session();
   return fetch("/api/hunts/" + code + path, {
