@@ -29,26 +29,29 @@ Deferred by design (see the plan, section 8): competing teams, Durable Object we
 - **D1 (SQLite)**: hunts, players, stops, photo metadata, rate-limit counters
 - **R2**: compressed JPEGs, 7-day expiry lifecycle rule
 - **Gemini API with Google Maps grounding**: generates stops from live Maps data
-- **Leaflet + Mapbox tiles** (`streets-v12`; public URL-restricted token stored as the `MAPBOX_TOKEN` worker secret, served via `/api/config`): the live hunt map
+- **Leaflet + Mapbox tiles** (`streets-v12`): the live hunt map
 - Vanilla ES modules on the client (no build step), `qrcode-generator` vendored in `public/vendor/`
 
 ## How it works
 
 - **Choosing a start:** GPS only when the host taps "Use My Location"; otherwise they search for a full street address and pick a result, which fills the search bar and becomes the start point. Editing the bar clears the selection so what is shown is always what is used. Duration is 1, 2 or 3 hours in the UI (default 2); the API accepts 30-240 minutes.
 - **Generation:** the search radius is `min(maxDistance / 2.2, hours * speed)`. Gemini proposes stops with Maps grounding. The server then snaps each stop to Maps' real coordinates, drops stops Maps didn't confirm, and Haversine-filters anything beyond `radius * 1.25`. Malformed JSON from the model is repaired, with one retry.
+- **Challenges:** each stop has a main challenge and an optional bonus, each either `photo` (proof by camera, commented on by the AI photo judge) or `text` (typed answer). Honor-system `action` challenges were retired: the prompt asks only for photo or text, and any `action` the model still returns is converted to `photo` by the schema. Hunts created earlier still show their action challenges with a "We did it!" button.
 - **Co-op sync:** clients poll `GET /api/hunts/:code` every 5s (paused when the tab is hidden, immediate on action or `visibilitychange`). Timers derive from `started_at` with server clock-skew correction. Stops stay hidden in the lobby.
 - **Joining:** teammates join through the invite link (`/h/CODE`) or its QR code; there is no code-entry field. The 4-player cap and unique display names are enforced atomically in a single SQL insert. Players hold an opaque token in `localStorage`; only its SHA-256 hash is stored.
 - **Photos:** camera capture, resize to 1024px, JPEG 0.75, saved to IndexedDB, uploaded with retry. Client-generated ids make retries idempotent. Photo URLs are unguessable UUID capability links (cacheable, expire in 7 days).
 - **Finishing:** the host ends the hunt; otherwise it auto-finishes 15 minutes after the time budget. Queued photos are still accepted for 30 minutes afterward (gallery only, score is locked).
+- **Map:** Leaflet with Mapbox `streets-v12` raster tiles. The Mapbox token is a public `pk.` token, URL-restricted in the Mapbox account, kept out of the repo as the `MAPBOX_TOKEN` Worker secret and served to the page by `GET /api/config` when the map first opens. The map's credits show only the required "© Mapbox © OpenStreetMap" (Leaflet's prefix is turned off). To rotate the token, run `wrangler secret put MAPBOX_TOKEN` again; no redeploy is needed.
 - **Privacy:** each phone shows only its own GPS dot. No coordinates are sent to the server.
 - **AI photo judge:** after a photo uploads (the response returns first), Gemini vision compares it to the challenge and writes a one-line quip plus a verdict. It is commentary only: points are awarded on upload and are never withheld or removed because of the verdict. A skeptical verdict shows an "Overrule the judge" button. Failures are swallowed (no comment is fine). Each call logs its token counts (`photo-judge verified=… tokens in=… out=…`, visible in `wrangler tail`) so the real cost can be measured. About 1.2k tokens in and 30 out per photo in testing. Disable it with `PHOTO_JUDGE=off` (in `.dev.vars` locally; in the `[vars]` block of `wrangler.toml` for production, then redeploy).
-- **Generating screen:** hunt generation is one opaque model call (about 4-7s in testing), so the progress bar is time-based: it eases toward ~92% and never reaches 100% on its own, then sprints to the end when the hunt arrives. An error returns to the form with the message.
+- **Generating screen:** hunt generation is one opaque model call (about 4-7s in testing), so the progress bar is time-based: it eases toward ~92% and never reaches 100% on its own, then sprints to the end when the hunt arrives. If generation fails (for example "Couldn't find enough nearby stops"), the form comes back and the message shows in a modal. The modal is a plain overlay positioned over `window.visualViewport`, not a `<dialog>` or `position:fixed`, because on phones an open keyboard or zoom offsets the visual viewport and fixed elements landed lower-right, half off screen.
 - **Cost guard:** hunt generation is rate limited per IP (3/minute, 20/hour) in D1, because each hunt costs a Gemini call.
 
 ## API
 
 | Method & path | Auth | Purpose |
 |---|---|---|
+| `GET /api/config` | none | Client config: the public Mapbox token |
 | `GET /api/geo-hint` | none | Approximate city from `request.cf` (currently unused by the UI) |
 | `GET /api/geocode?q=` | none | Nominatim proxy |
 | `POST /api/hunts` | none (rate limited) | Generate and create a hunt, returns code and host token |
@@ -70,13 +73,15 @@ Requires Node 20+ and a Gemini API key.
 ```bash
 npm install
 npm run db:local                      # apply migrations to the local D1
-printf 'GEMINI_API_KEY=your-key\nGEMINI_MODEL=gemini-3.5-flash-lite\n' > .dev.vars   # gitignored
+printf 'GEMINI_API_KEY=your-key\nGEMINI_MODEL=gemini-3.5-flash-lite\nMAPBOX_TOKEN=pk.your-token\n' > .dev.vars   # gitignored
 npm run dev                           # http://localhost:8787
 npm test                              # unit tests (geo, JSON repair, grounding)
 npm run typecheck
 ```
 
 > **Maps grounding needs billing.** The `googleMaps` tool returns `429 quota exceeded` on free-tier keys. Enable billing on the Google Cloud project that owns the key and check current Maps grounding pricing. `gemini-2.5-flash` is closed to new accounts; the default model is `gemini-3.5-flash-lite` (override with `GEMINI_MODEL`).
+
+For map tiles locally, the Mapbox token's allowed URLs must include `http://localhost:8787`.
 
 For offline testing without a key, set `GEMINI_BASE_URL` in `.dev.vars` to a mock server that speaks the `generateContent` response shape.
 
@@ -91,7 +96,7 @@ npx wrangler r2 bucket create scavengah-photos
 npx wrangler r2 bucket lifecycle add scavengah-photos expire-7d --expire-days 7 --force
 npm run db:remote                         # apply migrations remotely
 npx wrangler secret put GEMINI_API_KEY
-npx wrangler secret put MAPBOX_TOKEN   # public pk. token, URL-restricted to your domain
+npx wrangler secret put MAPBOX_TOKEN     # public pk. token, URL-restricted to your domain
 ```
 
 Then `npm run deploy`. R2 must be enabled in the Cloudflare dashboard first.
@@ -104,13 +109,13 @@ For later releases: if a release adds a migration, run `npm run db:remote` **bef
 
 ```
 src/
-  index.ts            Worker entry: geo-hint, geocode, photo streaming, static fallback
+  index.ts            Worker entry: config, geo-hint, geocode, photo streaming, static fallback
   routes/hunts.ts     create / join / start / state / complete / photo / finish / overrule, photo judge runner
   lib/                geo math, Gemini client, grounding, photo judge, JSON repair, ids, Zod schemas
 migrations/           D1 schema (0001 init, 0002 rate limits, 0003 photo judge overrule)
 public/               PWA (no build step)
   index.html          landing page, setup form and generating screen; picks the screen by URL
-  setup.js            /new: location + hunt options, generate, progress bar
+  setup.js            /new: location + hunt options, generate, progress bar, error modal
   hunt.js             /h/CODE: join, lobby, polling, screen switching
   active.js           stop cards, map, completion, judge notes
   dom.js              tiny element builder (text only, never parsed as HTML)
