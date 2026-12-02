@@ -52,7 +52,7 @@ function showJoin(error) {
       poll();
     } catch (err) { msg.textContent = err.message; btn.disabled = false; }
   });
-  mount(logo(), el("h1", {}, "Hunt " + code), form);
+  mount(logo(), el("h1", {}, "Join the hunt"), form);
 }
 
 function showLobby() {
