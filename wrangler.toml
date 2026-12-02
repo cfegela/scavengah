@@ -2,6 +2,15 @@ name = "scavengah"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
+workers_dev = false  # the old *.workers.dev address is retired; the custom domains below are the only entry points
+preview_urls = false
+
+# Custom domains (zone is in this Cloudflare account). Created/updated on deploy; DNS and TLS are automatic.
+routes = [
+  { pattern = "scavengah.com", custom_domain = true },
+  { pattern = "www.scavengah.com", custom_domain = true },
+]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

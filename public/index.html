@@ -9,6 +9,10 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/app.css">
 <script>
+  // Canonical host: send www.scavengah.com to the apex (static pages never reach the Worker, so do it here).
+  if (location.hostname === "www.scavengah.com") location.replace("https://scavengah.com" + location.pathname + location.search + location.hash);
+</script>
+<script>
   // Pick the screen before first paint: / = landing, /new = setup, /h/CODE = hunt.
   (function () {
     var p = location.pathname;

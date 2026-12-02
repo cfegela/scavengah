@@ -4,7 +4,7 @@
 
 A zero-bloat, mobile-first scavenger hunt generator. Pick a start point, a time budget and a vibe, and Scavengah builds a walkable loop of **real, Google Maps-confirmed places** with silly challenges. One co-op team of 1-4 players shares a live hunt, timer, score and photo gallery. No accounts.
 
-Live: https://scavengah.cfegela.workers.dev
+Live: https://scavengah.com
 
 The original design lives in [`Scavengah — Architecture & Build Plan.txt`](./Scavengah%20%E2%80%94%20Architecture%20%26%20Build%20Plan.txt). The app has since diverged in a few places: there is no setup map or pin drop (address search instead), no hunt-code entry field (join by invite link or QR only), durations are 1, 2 or 3 hours in the UI, and the AI photo judge shipped.
 
@@ -94,6 +94,8 @@ npx wrangler secret put GEMINI_API_KEY
 ```
 
 Then `npm run deploy`. R2 must be enabled in the Cloudflare dashboard first.
+
+The custom domain (`scavengah.com` and `www.scavengah.com`) is declared in `wrangler.toml` under `routes` and is created on deploy; the domain's zone must be in the same Cloudflare account. `www` redirects to the apex with a small inline script in `public/index.html`. `workers_dev = false` disables the default `*.workers.dev` address, so the custom domains are the only way in.
 
 For later releases: if a release adds a migration, run `npm run db:remote` **before** `npm run deploy` (the new code expects the new columns). After deploying, confirm new API routes respond; once a deploy skipped the Worker code and a second `npm run deploy` fixed it.
 
