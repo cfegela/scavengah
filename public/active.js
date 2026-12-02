@@ -270,6 +270,7 @@ export function createActive(ctx) {
     if (map) return true;
     if (typeof L === "undefined") { toast("The map couldn't load — check your connection."); return false; }
     map = L.map(r.mapEl);
+    map.attributionControl.setPrefix(false); // credits show only Mapbox + OpenStreetMap (the required ones)
     const m = map;
     loadConfig().then(({ mapbox_token }) => {
       if (!mapbox_token) { toast("The map tiles couldn't load."); return; }
