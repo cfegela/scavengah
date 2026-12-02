@@ -5,6 +5,9 @@ html,body{background:var(--bg)}
 body{margin:0;color:var(--navy);font:16px/1.4 system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 #app{max-width:560px;margin:0 auto;padding:4px 16px 16px}
 a{color:var(--navy2)}
+.site-footer{max-width:560px;margin:0 auto;padding:8px 16px 20px;text-align:center;font-size:.8rem;color:var(--muted)}
+.site-footer p{margin:0}
+.site-footer a{color:inherit}
 
 /* route switching (class set before first paint in index.html) */
 .route-landing #setup,.route-hunt #setup,.route-hunt #landing,.route-new #landing{display:none}
