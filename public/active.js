@@ -8,6 +8,7 @@ let configP = null;
 const loadConfig = () => (configP ??= fetch("/api/config").then((r) => r.json()).catch(() => ({})));
 const pad = (n) => String(n).padStart(2, "0");
 const fmtClock = (s) => `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+const JUDGING_MS = 60000; // no verdict by then means the judge gave up (and the server awarded the points)
 const safeUrl = (u) => (typeof u === "string" && u.startsWith("https://") ? u : "#");
 
 /**
@@ -142,7 +143,7 @@ export function createActive(ctx) {
         el("span", { class: "pts" }, `+${t.points}`)),
       by, pend, controls);
 
-    let snapBtn = null;
+    let snapBtn = null, photoArea = null;
     if (t.type === "text") {
       const ta = el("textarea", { maxlength: 280, placeholder: "Your answer…", "aria-label": "Your answer" });
       const btn = el("button", { class: "btn small", type: "button" }, "Submit answer");
@@ -164,11 +165,14 @@ export function createActive(ctx) {
         try { await uploader.add(stop.id, which, file); } catch (e) { toast(e.message || "Couldn't process that photo"); }
       };
       controls.append(snapBtn, input);
+      photoArea = makePhotoArea();
+      root.append(photoArea.thumbs, photoArea.judge);
     }
 
     return {
       root,
-      update(task, pendingForTask) {
+      update(task, pendingItems = [], photos = []) {
+        const pendingForTask = pendingItems.length;
         const done = !!task.done_by;
         root.classList.toggle("done", done);
         tick.textContent = done ? "✓" : "";
@@ -179,57 +183,21 @@ export function createActive(ctx) {
         }
         pend.hidden = !pendingForTask;
         if (pendingForTask) pend.textContent = `📷 ${pendingForTask} photo${pendingForTask > 1 ? "s" : ""} waiting to upload…`;
-        if (snapBtn) snapBtn.textContent = done ? "📷 Add another photo" : "📷 Take photo";
+        if (snapBtn) snapBtn.textContent = done ? "📷 Add another photo" : photos.length ? "📷 Try another photo" : "📷 Take photo";
         else controls.hidden = done;
+        photoArea?.update(task, photos, pendingItems);
       },
     };
   }
 
-  async function overrule(photoId) {
-    try {
-      const res = await ctx.api(`/photos/${photoId}/overrule`, { method: "POST" });
-      if (!res.ok) toast((await res.json().catch(() => ({}))).error || "Couldn't overrule the judge");
-    } catch { toast("You're offline — try again once you have signal."); }
-    ctx.poll();
-  }
-
-  // Commentary only: points are awarded on upload regardless of the verdict.
-  function judgeLine(p) {
-    const doubtful = p.ai_verified === 0;
-    const mark = doubtful ? "🤨" : p.ai_overruled_by ? "👑" : "✅";
-    const line = el("p", { class: "judge-line" + (doubtful ? " doubt" : "") },
-      el("span", { class: "mark", "aria-hidden": "true" }, mark),
-      el("span", {}, `${p.uploaded_by}'s photo: “${p.ai_comment}”`));
-    if (doubtful) line.append(" ", el("button", { class: "btn ghost small", type: "button", onclick: () => overrule(p.id) }, "Overrule the judge"));
-    if (p.ai_overruled_by) line.append(` (overruled by ${p.ai_overruled_by})`);
-    return line;
-  }
-
-  function makeCard(stop) {
-    const prog = el("span", { class: "prog" });
-    const ch = makeTask(stop, "challenge");
-    const bo = stop.bonus ? makeTask(stop, "bonus") : null;
-    const thumbs = el("div", { class: "thumbs" });
+  /** Thumbnails and the judge's notes for one photo task, shown under its photo button. */
+  function makePhotoArea() {
+    const thumbs = el("div", { class: "thumbs", hidden: "" });
     const judge = el("div", { class: "judge", hidden: "" });
     const thumbNodes = new Map();
-    const root = el("details", { class: "stop", id: "stop-" + stop.id },
-      el("summary", {}, el("span", { class: "num" }, String(stop.order)), el("span", { class: "name" }, stop.name), prog),
-      el("div", { class: "stop-body" },
-        el("p", { class: "blurb" }, stop.blurb), ch.root, bo?.root, thumbs, judge,
-        el("div", { class: "links" },
-          el("a", { href: directionsUrl(stop), target: "_blank", rel: "noopener" }, "Directions ↗"),
-          el("a", { href: safeUrl(stop.maps_url), target: "_blank", rel: "noopener" }, "View on ", el("span", { translate: "no" }, "Google Maps") , " ↗"))));
-    if (stop.order === 1) root.open = true;
-
     return {
-      root,
-      update(s, photos, pend) {
-        const count = (p) => pend.filter((x) => x.task === p).length;
-        ch.update(s.challenge, count("challenge"));
-        bo?.update(s.bonus, count("bonus"));
-        const total = s.bonus ? 2 : 1, n = (s.challenge.done_by ? 1 : 0) + (s.bonus?.done_by ? 1 : 0);
-        prog.textContent = `${n}/${total}`;
-        root.classList.toggle("done", n === total);
+      thumbs, judge,
+      update(task, photos, pend) {
         // Keyed reconcile so existing <img> nodes aren't recreated on every poll.
         const want = [
           ...photos.map((p) => ({ key: "s:" + p.id, url: p.url, who: p.uploaded_by, up: false })),
@@ -247,9 +215,65 @@ export function createActive(ctx) {
         });
         for (const k of [...thumbNodes.keys()]) if (!want.some((w) => w.key === k)) thumbNodes.delete(k);
         thumbs.replaceChildren(...next);
-        const notes = photos.filter((p) => p.ai_comment);
-        judge.hidden = notes.length === 0;
-        judge.replaceChildren(...(notes.length ? [el("div", { class: "judge-title" }, "🤖 The judge's notes")] : []), ...notes.map(judgeLine));
+        thumbs.hidden = next.length === 0;
+
+        const done = !!task.done_by;
+        const now = Date.parse(state.server_now);
+        // A fresh photo with no verdict yet: the judge is still looking, and the points wait for it.
+        const judging = !done && photos.some((p) => p.ai_verified == null && !p.ai_comment && now - Date.parse(p.created_at) < JUDGING_MS);
+        const lines = photos.filter((p) => p.ai_comment).map((p) => judgeLine(p, done));
+        if (judging) lines.push(el("p", { class: "judge-line" }, el("span", { class: "mark", "aria-hidden": "true" }, "⏳"), "The judge is studying your photo…"));
+        judge.hidden = lines.length === 0;
+        judge.replaceChildren(...(lines.length ? [el("div", { class: "judge-title" }, "🤖 The judge's notes")] : []), ...lines);
+      },
+    };
+  }
+
+  async function overrule(photoId) {
+    try {
+      const res = await ctx.api(`/photos/${photoId}/overrule`, { method: "POST" });
+      if (!res.ok) toast((await res.json().catch(() => ({}))).error || "Couldn't overrule the judge");
+    } catch { toast("You're offline — try again once you have signal."); }
+    ctx.poll();
+  }
+
+  // A doubtful verdict holds the task's points until someone overrules it.
+  function judgeLine(p, taskDone) {
+    const doubtful = p.ai_verified === 0;
+    const mark = doubtful ? "🤨" : p.ai_overruled_by ? "👑" : "✅";
+    const line = el("p", { class: "judge-line" + (doubtful ? " doubt" : "") },
+      el("span", { class: "mark", "aria-hidden": "true" }, mark),
+      el("span", {}, `${p.uploaded_by}'s photo: “${p.ai_comment}”`));
+    if (doubtful) {
+      if (!taskDone) line.append(el("span", { class: "held" }, "No points until you overrule the judge."));
+      line.append(" ", el("button", { class: "btn ghost small", type: "button", onclick: () => overrule(p.id) }, "Overrule the judge"));
+    }
+    if (p.ai_overruled_by) line.append(` (overruled by ${p.ai_overruled_by})`);
+    return line;
+  }
+
+  function makeCard(stop) {
+    const prog = el("span", { class: "prog" });
+    const ch = makeTask(stop, "challenge");
+    const bo = stop.bonus ? makeTask(stop, "bonus") : null;
+    const root = el("details", { class: "stop", id: "stop-" + stop.id },
+      el("summary", {}, el("span", { class: "num" }, String(stop.order)), el("span", { class: "name" }, stop.name), prog),
+      el("div", { class: "stop-body" },
+        el("p", { class: "blurb" }, stop.blurb), ch.root, bo?.root,
+        el("div", { class: "links" },
+          el("a", { href: directionsUrl(stop), target: "_blank", rel: "noopener" }, "Directions ↗"),
+          el("a", { href: safeUrl(stop.maps_url), target: "_blank", rel: "noopener" }, "View on ", el("span", { translate: "no" }, "Google Maps") , " ↗"))));
+    if (stop.order === 1) root.open = true;
+
+    return {
+      root,
+      update(s, photos, pend) {
+        const forTask = (list, t) => list.filter((x) => x.task === t);
+        ch.update(s.challenge, forTask(pend, "challenge"), forTask(photos, "challenge"));
+        bo?.update(s.bonus, forTask(pend, "bonus"), forTask(photos, "bonus"));
+        const total = s.bonus ? 2 : 1, n = (s.challenge.done_by ? 1 : 0) + (s.bonus?.done_by ? 1 : 0);
+        prog.textContent = `${n}/${total}`;
+        root.classList.toggle("done", n === total);
       },
     };
   }

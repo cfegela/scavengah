@@ -15,8 +15,8 @@ export function toBase64(buf: ArrayBuffer): string {
 export const judgeEnabled = (flag?: string) => !/^(off|0|false|no)$/i.test((flag ?? "").trim());
 
 /**
- * Playful commentary only: the caller never withholds points based on this.
- * Throws on API/parse failure; the caller swallows it (a missing comment is fine).
+ * The verdict gates the task's points: verified=false holds them until the team overrules.
+ * Throws on API/parse failure or timeout; the caller then awards the points anyway.
  */
 export async function judgePhoto(
   apiKey: string, model: string, baseUrl: string,
@@ -32,6 +32,7 @@ comment: ONE short witty sentence (max 120 characters) reacting to the photo. Te
 
   const res = await fetch(`${baseUrl}/v1beta/models/${model}:generateContent`, {
     method: "POST",
+    signal: AbortSignal.timeout(20000), // stay well inside waitUntil's budget so the caller's fallback runs
     headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: instruction }, { inlineData: { mimeType: "image/jpeg", data: toBase64(jpeg) } }] }],

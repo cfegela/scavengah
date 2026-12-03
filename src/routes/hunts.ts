@@ -176,7 +176,10 @@ hunts.get("/:code", async (c) => {
   const [players, stopRows, photoRows] = await c.env.DB.batch([
     c.env.DB.prepare("SELECT id, display_name, is_host FROM players WHERE hunt_id = ? ORDER BY joined_at").bind(hunt.id),
     c.env.DB.prepare("SELECT * FROM stops WHERE hunt_id = ? ORDER BY stop_order").bind(hunt.id),
-    c.env.DB.prepare("SELECT id, stop_id, uploaded_by, ai_verified, ai_comment, ai_overruled_by, created_at FROM stop_photos WHERE hunt_id = ? ORDER BY created_at").bind(hunt.id),
+    // Photos from before the task column existed belong to whichever task on the stop is a photo task.
+    c.env.DB.prepare(`SELECT p.id, p.stop_id, p.uploaded_by, p.ai_verified, p.ai_comment, p.ai_overruled_by, p.created_at,
+        COALESCE(p.task, CASE WHEN s.challenge_type = 'photo' THEN 'challenge' ELSE 'bonus' END) AS task
+      FROM stop_photos p JOIN stops s ON s.id = p.stop_id WHERE p.hunt_id = ? ORDER BY p.created_at`).bind(hunt.id),
   ]);
 
   const stops = (stopRows.results as any[]).map((s) => ({
@@ -299,34 +302,48 @@ hunts.put("/:code/stops/:stopId/photo", async (c) => {
   const key = `hunts/${hunt.id}/${stop.id}/${photoId}.jpg`;
   await c.env.PHOTOS.put(key, buf, { httpMetadata: { contentType: "image/jpeg" } });
   // INSERT OR IGNORE makes the offline-queue retry of an already-stored photo idempotent.
-  const ins = await c.env.DB.prepare("INSERT OR IGNORE INTO stop_photos (id, hunt_id, stop_id, uploaded_by, r2_key, created_at) VALUES (?,?,?,?,?,?)")
-    .bind(photoId, hunt.id, stop.id, player.display_name, key, new Date().toISOString()).run();
-  // Playful AI commentary, run after the response so uploads stay fast. Never affects points.
-  if (ins.meta.changes && type === "photo" && c.env.GEMINI_API_KEY && judgeEnabled(c.env.PHOTO_JUDGE)) {
-    c.executionCtx.waitUntil(runJudge(c.env, photoId, stop.name as string, stop[`${col(task)}_prompt`] as string, buf));
-  }
-  if (type === "photo" && hunt.status === "active") { // late uploads add to the gallery but never change the final score
-    const p = col(task);
-    await c.env.DB.prepare(`UPDATE stops SET ${p}_done_by = ?, ${p}_done_at = ? WHERE id = ? AND ${p}_done_by IS NULL`)
-      .bind(player.display_name, new Date().toISOString(), stop.id).run();
+  const ins = await c.env.DB.prepare("INSERT OR IGNORE INTO stop_photos (id, hunt_id, stop_id, task, uploaded_by, r2_key, created_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(photoId, hunt.id, stop.id, task, player.display_name, key, new Date().toISOString()).run();
+  // Late uploads (after finish) add to the gallery but never change the final score.
+  const award: Award | null = type === "photo" && hunt.status === "active" ? { stopId: stop.id as string, task, by: player.display_name } : null;
+  const judged = type === "photo" && !!c.env.GEMINI_API_KEY && judgeEnabled(c.env.PHOTO_JUDGE);
+  if (judged) {
+    // The judge runs after the response so uploads stay fast; it awards the points if it accepts the photo.
+    // (A retried upload that was already stored was judged the first time round.)
+    if (ins.meta.changes) c.executionCtx.waitUntil(runJudge(c.env, photoId, stop.name as string, stop[`${col(task)}_prompt`] as string, buf, award));
+  } else if (award) {
+    await awardTask(c.env.DB, award);
   }
   return c.json({ ok: true, id: photoId, url: `/api/photos/${hunt.id}/${stop.id}/${photoId}.jpg` }, 201);
 });
 
-async function runJudge(env: Env, photoId: string, stopName: string, prompt: string, jpeg: ArrayBuffer) {
+type Award = { stopId: string; task: "challenge" | "bonus"; by: string };
+
+/** Mark a photo task done (first credited photo keeps it). */
+const awardTask = (db: D1Database, a: Award) => {
+  const p = col(a.task);
+  return db.prepare(`UPDATE stops SET ${p}_done_by = ?, ${p}_done_at = ? WHERE id = ? AND ${p}_done_by IS NULL`)
+    .bind(a.by, new Date().toISOString(), a.stopId).run();
+};
+
+/** A "not convinced" verdict withholds the points until the team overrules; a broken judge never blocks them. */
+async function runJudge(env: Env, photoId: string, stopName: string, prompt: string, jpeg: ArrayBuffer, award: Award | null) {
+  let verified = true;
   try {
     const { result, usage } = await judgePhoto(env.GEMINI_API_KEY, env.GEMINI_MODEL || "gemini-3.5-flash-lite",
       env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com", { stopName, prompt }, jpeg);
+    verified = result.verified;
     await env.DB.prepare("UPDATE stop_photos SET ai_verified = ?, ai_comment = ? WHERE id = ?")
       .bind(result.verified ? 1 : 0, result.comment, photoId).run();
     // Token counts make the judge's real cost visible in `wrangler tail`.
     console.log(`photo-judge verified=${result.verified} tokens in=${usage.promptTokens} out=${usage.outputTokens} total=${usage.totalTokens}`);
   } catch (e) {
-    console.error("photo judge failed (ignored):", String(e).slice(0, 300));
+    console.error("photo judge failed (awarding anyway):", String(e).slice(0, 300));
   }
+  if (verified && award) await awardTask(env.DB, award).catch((e) => console.error("award failed", e));
 }
 
-// "Count it anyway": the team can overrule a skeptical judge. Points are never affected either way.
+// "Count it anyway": the team can overrule a skeptical judge, which awards the held points while the hunt is on.
 hunts.post("/:code/photos/:photoId/overrule", async (c) => {
   const photoId = c.req.param("photoId");
   if (!UUID_RE.test(photoId)) return c.json({ error: "Bad photo id" }, 400);
@@ -334,7 +351,15 @@ hunts.post("/:code/photos/:photoId/overrule", async (c) => {
   if (!hunt) return c.json({ error: "Hunt not found" }, 404);
   const player = await authPlayer(c, hunt.id);
   if (!player) return c.json({ error: "Not a member of this hunt" }, 401);
-  const res = await c.env.DB.prepare("UPDATE stop_photos SET ai_verified = 1, ai_overruled_by = ? WHERE id = ? AND hunt_id = ? AND ai_verified = 0")
-    .bind(player.display_name, photoId, hunt.id).run();
+  const photo = await c.env.DB.prepare(
+    `SELECT p.uploaded_by, p.stop_id, COALESCE(p.task, CASE WHEN s.challenge_type = 'photo' THEN 'challenge' ELSE 'bonus' END) AS task
+     FROM stop_photos p JOIN stops s ON s.id = p.stop_id WHERE p.id = ? AND p.hunt_id = ?`)
+    .bind(photoId, hunt.id).first<{ uploaded_by: string; stop_id: string; task: string }>();
+  if (!photo) return c.json({ error: "Photo not found" }, 404);
+  const res = await c.env.DB.prepare("UPDATE stop_photos SET ai_verified = 1, ai_overruled_by = ? WHERE id = ? AND ai_verified = 0")
+    .bind(player.display_name, photoId).run();
+  if (res.meta.changes && hunt.status === "active") { // the score is locked once the hunt is over
+    await awardTask(c.env.DB, { stopId: photo.stop_id, task: photo.task === "bonus" ? "bonus" : "challenge", by: photo.uploaded_by });
+  }
   return c.json({ ok: true, changed: !!res.meta.changes });
 });
