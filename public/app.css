@@ -144,7 +144,7 @@ fieldset{border:0;padding:0;margin:12px 0 0}fieldset.first{margin-top:0}legend{f
 .judge-line{margin:4px 0}
 .judge-line .mark{margin-right:6px}
 .judge-line.doubt{color:var(--navy2)}
-.judge-line .btn.ghost{padding:2px 4px}
+.judge-line .btn.ghost{display:block;padding:2px 0;margin-top:2px}
 
 /* generating screen */
 .gen-text{font-size:1.25rem;font-weight:700;color:var(--navy2);margin:1rem 0 .75rem}
