@@ -245,7 +245,7 @@ export function createActive(ctx) {
       el("span", { class: "mark", "aria-hidden": "true" }, mark),
       el("span", {}, `${p.uploaded_by}'s photo: “${p.ai_comment}”`));
     if (doubtful) {
-      if (!taskDone) line.append(el("span", { class: "held" }, "No points until you overrule the judge."));
+      if (!taskDone) line.append(el("span", { class: "held" }, "No points unless you overrule the judge."));
       line.append(" ", el("button", { class: "btn ghost small", type: "button", onclick: () => overrule(p.id) }, "Overrule the judge"));
     }
     if (p.ai_overruled_by) line.append(` (overruled by ${p.ai_overruled_by})`);
